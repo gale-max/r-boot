@@ -1,4 +1,4 @@
-# RBoot
+# r-boot
 
 RBoot 是面向 ARM64 的 Rust 裸机引导程序，采用 U-Boot 风格的设备模型、命令行和启动流程。文件系统范围为 **FAT32 和 ext4**。固件使用 `no_std`，设备树修改通过 libfdt 实现。
 
@@ -136,3 +136,7 @@ python code_stats.py
 | 启动策略与磁盘 | [Bootflow](BOOTFLOW.md) · [GPT、MBR、FAT32、ext4](DISK_BOOT.md) |
 | EFI、USB、PXE、SPI | [启动服务](BOOT_SERVICES.md) · [运行时](TRUST_RUNTIME.md) · [UEFI 与 i.MX8MP](UEFI_IMX.md) |
 | 升级和健康确认 | [固件恢复](RECOVERY.md) · [Linux 系统 A/B](SYSTEM_AB.md) |
+
+## 许可证
+
+RBoot 自有代码采用 [MIT 许可证](LICENSE)。第三方组件保留各自的版权和许可声明，包括 [libfdt](vendor/libfdt/BSD-2-Clause)。TF-A 的构建及许可文件见[多介质启动指南](SPL_MEDIA.md)。
