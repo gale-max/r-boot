@@ -1,6 +1,6 @@
 //! Typed controls for a memory-mapped syscon. Convert to ordinary sequence
 //! operations, keeping register access, deadlines and watchdogs in one place.
-use crate::sequence::Op;
+use super::sequence::Op;
 pub const INVALID: u32 = 0xd020;
 #[derive(Clone, Copy)]
 pub struct Regmap {

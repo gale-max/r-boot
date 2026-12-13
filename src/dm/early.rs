@@ -1,5 +1,5 @@
 //! No allocation or MMIO during discovery. Only explicitly tagged nodes participate.
-use crate::fdt::{cell, Node, Region, Tree};
+use crate::fdt::{cell, Node, Tree};
 type Result<T> = core::result::Result<T, &'static str>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -17,7 +17,7 @@ pub enum Kind {
     Other,
 }
 pub fn classify(n: Node) -> Kind {
-    if n.text("device_type") == Some("memory") {
+    if super::ram::matches(n) {
         return Kind::Ram;
     }
     for (key, kind) in [
@@ -144,18 +144,5 @@ impl<'a> Model<'a> {
             done |= 1 << i;
         }
         Ok(self.len)
-    }
-    pub fn ram(&self) -> Result<Region> {
-        let mut bank = None;
-        self.ordered(|k, n| {
-            if k == Kind::Ram {
-                if n.depth != 1 || bank.is_some() {
-                    return Err("early ram topology");
-                }
-                bank = Some(n.reg(0)?);
-            }
-            Ok(())
-        })?;
-        bank.ok_or("early ram missing")
     }
 }

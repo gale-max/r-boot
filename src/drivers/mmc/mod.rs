@@ -1,9 +1,8 @@
 //! MMC card enumeration, addressing and block commands.
-use super::{
-    block::Disk,
-    sdhci::{self, cmd},
-};
+mod sdhci;
+use super::block::Disk;
 use crate::{hw::*, Res};
+use sdhci::cmd;
 pub fn open(b: usize) -> Result<Disk, &'static str> {
     sdhci::init(b)?;
     cmd(b, 0, 0, 0)?;

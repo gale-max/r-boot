@@ -1,5 +1,7 @@
 //! Fixed-capacity driver model. Each binding has exactly one parent, driver
 //! and uclass sequence. Only bus probes enumerate children at boot.
+pub mod early;
+mod ram;
 use crate::drivers::{self, block, mdio, mtd, pci, phy};
 use crate::{
     bsp,
@@ -176,8 +178,8 @@ impl Model {
             if n.depth == 1 && n.name == "chosen" {
                 stdout = n.text("stdout-path");
             }
-            if n.depth == 1 && n.text("device_type") == Some("memory") {
-                let ram = n.reg(0)?;
+            if n.depth == 1 && ram::matches(n) {
+                let ram = ram::root_bank(n)?;
                 if ram.base == bsp::DT {
                     let id = dm.bind(parent, &drivers::RAM, ram, Source::Fdt(n.name))?;
                     dm.probe(id)?;

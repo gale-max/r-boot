@@ -8,7 +8,7 @@ use core::{
 use ddr::{Memory, Plan, Region, Source};
 core::arch::global_asm!(include_str!("entry.S"));
 #[cfg(ddr_sim)]
-#[path = "../../../ddr_sim.rs"]
+#[path = "../../../tests/ram/ddr_sim.rs"]
 mod sim;
 struct Ram;
 impl Memory for Ram {
@@ -74,13 +74,23 @@ mod atf;
 #[path = "../../../src/spl/fit.rs"]
 mod fit;
 #[cfg(feature = "sd")]
+#[path = "../../../src/spl/loader.rs"]
+mod loader;
+#[cfg(feature = "sd")]
 #[path = "../../../src/spl/media.rs"]
 mod media;
 #[cfg(feature = "sd")]
+use loader::{attempt, Loaded};
+#[cfg(feature = "sd")]
+#[path = "../../../src/drivers/spi/imx_ecspi.rs"]
 mod nor;
 #[cfg(feature = "nor-managed")]
+#[path = "../../../src/spl/nor_boot.rs"]
 mod nor_boot;
+#[cfg(feature = "nor-managed")]
+mod trial;
 #[cfg(feature = "sd")]
+#[path = "../../../src/drivers/mmc/imx_usdhc.rs"]
 mod usdhc;
 const SOURCE: usize = 0x45000000;
 const NEXT: usize = 0x40200000;
@@ -227,88 +237,6 @@ extern "C" fn stage() -> ! {
     }
 }
 
-#[cfg(feature = "sd")]
-struct Loaded {
-    src: usize,
-    size: usize,
-    crc: u32,
-    slot: u64,
-    version: u64,
-    medium: u8,
-    bl31: usize,
-}
-#[cfg(feature = "sd")]
-fn attempt(dev: &mut impl media::Media, kind: media::Device, bank: Region) -> Option<Loaded> {
-    attempt_slots(
-        dev,
-        kind,
-        bank,
-        kind.locations().iter().copied().enumerate(),
-    )
-}
-#[cfg(feature = "sd")]
-fn attempt_slots(
-    dev: &mut impl media::Media,
-    kind: media::Device,
-    bank: Region,
-    slots: impl Iterator<Item = (usize, u32)>,
-) -> Option<Loaded> {
-    // Minimum bank covers both buffers. No references survive a rejected copy.
-    let buf = unsafe { core::slice::from_raw_parts_mut(SOURCE as *mut u8, media::SLOT_SIZE) };
-    for (i, lba) in slots {
-        let image = match media::read(dev, buf, lba, bank) {
-            Ok(v) => v,
-            Err(e) => {
-                say(kind.name());
-                say(if i == 0 { " a: " } else { " b: " });
-                say(e);
-                say("\n");
-                continue;
-            }
-        };
-        let bl31 = if let Some(code) = image.bl31 {
-            let dst = unsafe { core::slice::from_raw_parts_mut(fit::BL31 as *mut u8, code.len()) };
-            dst.copy_from_slice(code);
-            if dst != code {
-                stop("bl31 copy failed\n")
-            }
-            code.len()
-        } else {
-            0
-        };
-        let dst = unsafe { core::slice::from_raw_parts_mut(DTB as *mut u8, image.dtb.len()) };
-        dst.copy_from_slice(image.dtb);
-        if dst != image.dtb {
-            stop("dtb copy failed\n")
-        }
-        say(kind.name());
-        say(if i == 0 {
-            " slot=a version="
-        } else {
-            " slot=b version="
-        });
-        let mut digits = [0u8; 10];
-        let mut n = image.version;
-        for digit in digits.iter_mut().rev() {
-            *digit = b'0' + (n % 10) as u8;
-            n /= 10
-        }
-        say(core::str::from_utf8(&digits)
-            .unwrap()
-            .trim_start_matches('0'));
-        say(" verified\n");
-        return Some(Loaded {
-            src: image.code.as_ptr() as usize,
-            size: image.code.len(),
-            crc: ddr::spl::crc32(image.code, &mut || {}),
-            slot: i as u64 + 1,
-            version: image.version as u64,
-            medium: kind as u8,
-            bl31,
-        });
-    }
-    None
-}
 #[cfg(feature = "sd")]
 fn from_media(ports: [Option<usize>; 3], bank: Region) -> Loaded {
     use media::Device::*;

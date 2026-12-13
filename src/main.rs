@@ -10,13 +10,13 @@ mod display;
 mod dm;
 mod drivers;
 mod dtree;
-mod early;
 #[cfg(CONFIG_EFI_LOADER)]
 mod efi;
 mod env;
 mod fdt;
 mod fs;
 #[cfg(imx8mp)]
+#[path = "spl/handoff.rs"]
 mod handoff;
 mod hush;
 mod hw;

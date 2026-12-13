@@ -5,7 +5,7 @@ import os
 import zlib
 
 OUT = Path("target/ddr")
-BOARD = Path("bsp/imx8mp_evk/ddr")
+BOARD = Path("bsp/imx8mp_evk/spl")
 TARGET = "aarch64-unknown-none-softfloat"
 
 
@@ -18,7 +18,7 @@ def build(sim=False):
     elf = OUT / ("qemu-ddr-sim.elf" if sim else "qemu-imx8mp.elf")
     image = elf.with_suffix(".bin")
     subprocess.run(rust + ["--crate-type=rlib", "--crate-name=ddr",
-                           "src/ddr/mod.rs", "-o", lib], check=True)
+                           "src/spl/lib.rs", "-o", lib], check=True)
     payload = Path("target/rboot-imx8mp.bin").read_bytes()
     if not 28 <= len(payload) <= 0x1000000:
         raise ValueError("invalid rboot payload length")

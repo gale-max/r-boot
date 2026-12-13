@@ -1,10 +1,10 @@
 //! Two independent erase sectors hold the boot decision. The prior decision
 //! stays readable until a new image and its next record have both verified.
 use super::{
-    attempt_slots,
+    loader::{attempt_slots, Loaded},
     media::{self, Media, Result},
     nor::Nor,
-    say, Loaded, Region,
+    say, trial, Region,
 };
 const JOURNAL: u32 = 0x80000;
 const TRIES: u8 = 2;
@@ -109,7 +109,7 @@ fn install(dev: &mut Nor, bank: Region, state: &mut State) -> Result<()> {
     // The prepared bank is at least 96 MiB. Staging and the normal FIT
     // buffer are disjoint and neither overlaps BL31, BL33 or the DTB.
     let buf = unsafe { core::slice::from_raw_parts_mut(STAGING as *mut u8, media::SLOT_SIZE) };
-    let mut card = super::usdhc::Card::open(0x30b40000)?;
+    let mut card = trial::update_card()?;
     let image = media::read(&mut card, buf, 2048, bank)?;
     let version = image.version;
     let bytes = image.blob;
@@ -133,29 +133,9 @@ fn install(dev: &mut Nor, bank: Region, state: &mut State) -> Result<()> {
     state.commit(dev)
 }
 
-fn action() -> u8 {
-    say("nor action [u=sd c=confirm enter=boot]\n");
-    let now = || {
-        let t: u64;
-        unsafe { core::arch::asm!("mrs {},cntpct_el0",out(reg)t) }
-        t
-    };
-    let hz: u64;
-    unsafe { core::arch::asm!("mrs {},cntfrq_el0",out(reg)hz) }
-    let start = now();
-    while now().wrapping_sub(start) < hz {
-        unsafe {
-            if core::ptr::read_volatile(super::reg(0x98)) & 1 != 0 {
-                return core::ptr::read_volatile(super::reg(0)) as u8;
-            }
-        }
-    }
-    0
-}
-
 pub fn boot(dev: &mut Nor, bank: Region) -> Result<Option<Loaded>> {
     let mut state = State::load(dev)?;
-    let cmd = action();
+    let cmd = trial::action();
     if cmd == b'u' {
         if let Err(e) = install(dev, bank, &mut state) {
             say("nor update rejected: ");
@@ -181,19 +161,7 @@ pub fn boot(dev: &mut Nor, bank: Region) -> Result<Option<Loaded>> {
                 state.commit(dev)?;
                 if !confirm {
                     // Arm WDOG1 only after the attempt is durably debited.
-                    // WCR WT uses half-second units. Keep SRS/WDA deasserted.
-                    let ticks = if cfg!(feature = "qtest-cs") {
-                        12u16
-                    } else {
-                        60u16
-                    };
-                    unsafe {
-                        core::ptr::write_volatile(
-                            0x30280000 as *mut u16,
-                            ((ticks - 1) << 8) | 0x34,
-                        );
-                        core::arch::asm!("dsb sy");
-                    }
+                    trial::arm_watchdog();
                     say("nor watchdog armed, confirm with c on next reset\n");
                 }
                 say(if confirm {

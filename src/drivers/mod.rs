@@ -9,7 +9,7 @@ pub mod nvme;
 pub mod pci;
 pub mod phy;
 pub mod scsi;
-mod sdhci;
+pub mod spi;
 #[cfg(CONFIG_USB_STORAGE)]
 pub mod usb;
 pub mod virtio_blk;
@@ -129,5 +129,3 @@ pub static DRIVERS: &[Driver] = &[
         },
     },
 ];
-
-pub mod spi;

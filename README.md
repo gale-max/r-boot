@@ -37,11 +37,11 @@ python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 
 | 文件 | 字节 | 用途与验证边界 |
 |---|---:|---|
-| rboot.bin | 991,376 | virt EL1，默认开发及磁盘、网络、EFI 启动 |
-| rboot-secure.bin | 992,720 | virt EL1，项目签名策略及安全升级 |
-| rboot-minimal.bin | 572,336 | 精简配置，关闭 USB、EFI、Hush 控制结构及行编辑 |
-| rboot-el2.bin | 991,424 | virt EL2/GICv3，切换至 EL1 后启动 Linux |
-| rboot-imx8mp.bin | 585,488 | i.MX8MP EVK 二阶段，UART2、设备树、MMU、脚本和交接探针 |
+| rboot.bin | 992,768 | virt EL1，默认开发及磁盘、网络、EFI 启动 |
+| rboot-secure.bin | 991,952 | virt EL1，项目签名策略及安全升级 |
+| rboot-minimal.bin | 573,520 | 精简配置，关闭 USB、EFI、Hush 控制结构及行编辑 |
+| rboot-el2.bin | 992,848 | virt EL2/GICv3，切换至 EL1 后启动 Linux |
+| rboot-imx8mp.bin | 585,776 | i.MX8MP EVK 二阶段，UART2、设备树、MMU、脚本和交接探针 |
 
 默认版和安全版的区别见[运行时指南](TRUST_RUNTIME.md)。注册 PK 后，EFI 镜像使用 Authenticode 与 db/dbx 策略。未注册 PK 时，安全配置保留 RBoot 自定义 Ed25519 路径。原生 Linux FIT 与固件升级使用项目签名格式。实际部署应分别验证这两条信任链。
 
@@ -68,22 +68,36 @@ python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 
 已包含二进制的发布包可执行 `python spl_run.py --prebuilt "ddr info" "boottrace show"`，使用包内匹配的前级、DTB 和主程序。省略串口命令可以进入交互模式。前级内嵌早期设备树，按依赖顺序发现 RAM、时钟和串口。二阶段通过 OCRAM 记录显示检测范围、搬运校验值和分段耗时。当前 QEMU 运行在预置内存上，训练次数为零。独立故障模拟镜像由 `python test_ddr.py` 构建和运行，覆盖超时与降频。详见 [SPL 和 DDR](DDR.md)。
 
+## 源码导航
+
+| 目录 | 职责 | 常用入口 |
+|---|---|---|
+| [src/dm](src/dm) | 设备树匹配、依赖排序、设备绑定和资源发现 | [早期设备模型](src/dm/early.rs)、[RAM 节点规则](src/dm/ram.rs) |
+| [src/drivers/ram](src/drivers/ram) | DDR 启动、训练、降频重试和内存检测 | [控制器接口](src/drivers/ram/mod.rs)、[PHY](src/drivers/ram/phy.rs) |
+| [src/drivers/spi](src/drivers/spi) | SPI 控制器、NOR/NAND 操作及仿真后端 | [ECSPI](src/drivers/spi/imx_ecspi.rs)、[SPL NOR](src/drivers/spi/nor.rs)、[运行时命令](src/drivers/spi/mod.rs) |
+| [src/drivers/mmc](src/drivers/mmc) | 卡枚举、分区切换和传输 | [USDHC](src/drivers/mmc/imx_usdhc.rs)、[SDHCI](src/drivers/mmc/sdhci.rs) |
+| [src/spl](src/spl) | 启动流程、FIT 解析、镜像搬运、交接及试启动策略 | [库入口](src/spl/lib.rs)、[镜像加载](src/spl/loader.rs)、[NOR 策略](src/spl/nor_boot.rs) |
+| [bsp/imx8mp_evk/spl](bsp/imx8mp_evk/spl) | 入口汇编、链接布局、控制器选择、板级接线和看门狗 | [板级入口](bsp/imx8mp_evk/spl/stage.rs)、[试启动接口](bsp/imx8mp_evk/spl/trial.rs) |
+| [tests/ram](tests/ram) | 主机测试与 ARM64 故障模拟 | [测试入口](test_ddr.py) |
+
+移植新板时，先在 BSP 中选择启动设备和内存窗口。增加控制器时，将寄存器操作放入对应驱动子目录，设备发现规则集中到 DM，介质选择与升级策略放入 SPL。详细流程见 [DM](DM.md) 和 [DDR](DDR.md)。
+
 ## 代码规模
 
 统计来自 `python code_stats.py`，使用 Git 跟踪文件的工作区内容和 cloc 2.00。代码行扣除空行和注释，同内容文件按路径分别计算。按所在目录分类，vendor/libfdt 包含少量裸机适配代码。测试脚本内嵌的 EFI C 探针随脚本统计。配置、文档、Cargo 外部依赖、密钥和生成物另计。
 
 | 范围 | 文件数 | 有效代码行 |
 |---|---:|---:|
-| 固件 Rust，src 与 bsp | 74 | 14,666 |
+| 固件 Rust，src 与 bsp | 81 | 14,716 |
 | BSP 汇编、链接脚本、DTS 与 Web 页面 | 7 | 260 |
 | Linux 启动与健康检查脚本 | 2 | 50 |
 | 构建、镜像和运行工具 | 27 | 1,440 |
-| 回归脚本和探针 | 38 | 3,092 |
-| **项目代码小计** | **148** | **19,508** |
+| 回归脚本和探针 | 38 | 3,120 |
+| **项目代码小计** | **155** | **19,586** |
 | 随库 libfdt 与 C 适配层 | 17 | 3,079 |
-| **合计** | **165** | **22,587** |
+| **合计** | **172** | **22,665** |
 
-固件 Rust 中 EFI 为 2,310 行，驱动为 2,242 行，文件系统为 1,668 行，内存管理为 624 行，设备模型为 585 行。脚本会输出全部模块的明细。代码行仅反映维护规模，量产进度按下列验收项评估。
+固件 Rust 中 EFI 为 2,310 行，驱动为 3,656 行，文件系统为 1,668 行，内存管理为 624 行，设备模型为 757 行。脚本会输出全部模块的明细。代码行仅反映维护规模，量产进度按下列验收项评估。
 
 ## 距离产品级 U-Boot 的差距
 

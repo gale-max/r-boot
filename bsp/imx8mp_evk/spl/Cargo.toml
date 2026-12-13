@@ -5,7 +5,7 @@ edition = "2021"
 
 [lib]
 name = "ddr"
-path = "../../../src/ddr/mod.rs"
+path = "../../../src/spl/lib.rs"
 
 [[bin]]
 name = "rboot-sd-spl"

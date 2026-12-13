@@ -15,7 +15,7 @@ python sd_spl.py --prebuilt
 
 ## 重新构建
 
-沿用 README 的工具链与 WSL2 ubuntu-jammy 的 dtc。SD 版 SPL 使用 [独立 Cargo 清单](bsp/imx8mp_evk/ddr/Cargo.toml)。签名使用项目已有开发环境及 cryptography，RBOOT_SIGN_KEY 对应的私钥须匹配 firmware.pub。预构建运行只使用打包的二进制文件。
+沿用 README 的工具链与 WSL2 ubuntu-jammy 的 dtc。SD 版 SPL 使用 [独立 Cargo 清单](bsp/imx8mp_evk/spl/Cargo.toml)。签名使用项目已有开发环境及 cryptography，RBOOT_SIGN_KEY 对应的私钥须匹配 firmware.pub。预构建运行只使用打包的二进制文件。
 
 ```powershell
 ./profiles.ps1 imx8mp
@@ -23,7 +23,7 @@ python sd_spl.py "boottrace show"
 python test_sd_spl.py
 ```
 
-构建输出在 target/ddr 中。sd-spl.bin 为前级，sd.dtb 来自 [SD 设备树](bsp/imx8mp_evk/ddr/sd.dts)，spl-sd.raw 为 8 MiB 测试卡。构建会更新该镜像，QEMU 运行采用临时快照。常规预加载入口 `python spl_run.py` 独立保留。
+构建输出在 target/ddr 中。sd-spl.bin 为前级，sd.dtb 来自 [SD 设备树](bsp/imx8mp_evk/spl/sd.dts)，spl-sd.raw 为 8 MiB 测试卡。构建会更新该镜像，QEMU 运行采用临时快照。常规预加载入口 `python spl_run.py` 独立保留。
 
 ## 介质和校验
 
@@ -32,7 +32,7 @@ python test_sd_spl.py
 | A | 2048 | 1 MiB | 2 MiB | 2 |
 | B | 8192 | 4 MiB | 2 MiB | 1 |
 
-[控制器驱动](bsp/imx8mp_evk/ddr/usdhc.rs) 按 [QEMU i.MX8MP 的 SD 接线](https://github.com/qemu/qemu/blob/v10.2.0/hw/arm/imx8mp-evk.c) 和 [USDHC 寄存器模型](https://github.com/qemu/qemu/blob/v10.2.0/hw/sd/sdhci.c) 实现轮询式单块读取。设备树提供控制器地址，当前支持第一个控制器 0x30b40000。卡初始化支持 CMD8 和 ACMD41，依据 OCR 的 CCS 位选择扇区或字节寻址。每次等待都有计数器和轮询次数限制。
+[控制器驱动](src/drivers/mmc/imx_usdhc.rs) 按 [QEMU i.MX8MP 的 SD 接线](https://github.com/qemu/qemu/blob/v10.2.0/hw/arm/imx8mp-evk.c) 和 [USDHC 寄存器模型](https://github.com/qemu/qemu/blob/v10.2.0/hw/sd/sdhci.c) 实现轮询式单块读取。设备树提供控制器地址，当前支持第一个控制器 0x30b40000。卡初始化支持 CMD8 和 ACMD41，依据 OCR 的 CCS 位选择扇区或字节寻址。每次等待都有计数器和轮询次数限制。
 
 [加载器](src/spl/fit.rs) 先读首扇区，检查 FIT 长度，再按 512 字节读入 0x45000000。FIT 使用项目 RBOOT-FIT-V1 Ed25519 签名和内嵌 SHA-256 哈希。由 configurations/default 选中的配置 指向未压缩的 ARM64 firmware 和 flat_dt 节点。签名、板型、版本、入口头、DTB 和内存范围通过后，将 DTB 写入 0x40000000，将 RBoot 搬到 0x40200000。介质交接记录 RBSPL003 长 152 字节，额外保存槽位、版本和读卡校验完成时间。二阶段兼容原 RBSPL001 和 RBSPL002 记录。
 

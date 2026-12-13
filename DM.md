@@ -69,4 +69,16 @@ PowerShell 执行 `.\verify.ps1 -Linux`，命令退出码为 0。当前版本的
 
 ## 早期设备和 RAM
 
-SPL 与主程序共享 [设备树遍历](src/fdt.rs) 和 [早期依赖排序](src/early.rs)。主程序将启动内存节点绑定到 Ram 类，启动时立即探测并保护该设备，`ddr info` 读取所绑定的区域。串口、资源清单、前级内存诊断与分段计时见 [SPL 与 DDR](DDR.md)。
+SPL 与主程序共享 [设备树遍历](src/fdt.rs) 和 [早期依赖排序](src/dm/early.rs)。主程序将启动内存节点绑定到 Ram 类，启动时立即探测并保护该设备，`ddr info` 读取所绑定的区域。串口、资源清单、前级内存诊断与分段计时见 [SPL 与 DDR](DDR.md)。
+
+### DDR 和早期 DM
+
+SPL 先由 [early::Model](src/dm/early.rs) 发现设备并排序。[RAM 模块](src/dm/ram.rs)按 device_type 识别 memory，解析根节点下的内存区间。早期阶段要求单个有效内存节点。二阶段按 BSP 基地址选择启动内存并绑定到 Class::Ram，供内存管理和诊断命令查询。
+
+[RAM 驱动](src/drivers/ram/mod.rs)通过 Controller 和 Memory 接口实现冷启动、已初始化内存检测及失败处理。训练程序可在片上 RAM 独立运行。SPL 仅引入所需的设备发现和控制器模块，主程序再加载完整设备模型、堆和运行时驱动。
+
+### SPI 和 MMC
+
+[运行时 SPI](src/drivers/spi/mod.rs)负责命令和分区，芯片操作在 [chip.rs](src/drivers/spi/chip.rs)，总线适配分别位于 [gpio.rs](src/drivers/spi/gpio.rs) 与 [sandbox.rs](src/drivers/spi/sandbox.rs)。SPL 的 [ECSPI](src/drivers/spi/imx_ecspi.rs) 管理 FIFO 和片选，[NOR](src/drivers/spi/nor.rs) 处理 SFDP、寻址、擦写和校验。[MMC](src/drivers/mmc/mod.rs)目录同时容纳运行时 SDHCI 和 SPL 使用的 USDHC。
+
+[板级入口](bsp/imx8mp_evk/spl/stage.rs)根据早期树选择控制器。[加载器](src/spl/loader.rs)按槽位读取镜像并准备交接。[NOR 启动策略](src/spl/nor_boot.rs)管理试启动次数与冗余记录，串口、升级卡和看门狗由 [BSP](bsp/imx8mp_evk/spl/trial.rs) 提供。

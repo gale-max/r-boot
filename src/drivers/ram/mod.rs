@@ -1,18 +1,8 @@
 //! Pre-DRAM bring-up. All arguments, code and stack must reside in ROM or SRAM.
-#![no_std]
-#[path = "../spl/mod.rs"]
-pub mod boot;
-#[path = "../early.rs"]
-pub mod early;
-#[path = "../fdt.rs"]
-pub mod fdt;
-#[path = "../handoff.rs"]
-pub mod handoff;
 pub mod phy;
 pub mod platform;
 pub mod resources;
 pub mod sequence;
-pub mod spl;
 use core::task::Poll;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +11,7 @@ pub struct Region {
     pub bytes: u64,
 }
 impl Region {
-    fn end(self) -> Option<u64> {
+    pub(crate) fn end(self) -> Option<u64> {
         self.start
             .checked_add(self.bytes)
             .filter(|_| self.bytes != 0)

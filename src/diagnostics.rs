@@ -1,6 +1,6 @@
 use crate::{
     bsp, dm,
-    early::{self, Kind},
+    dm::early::{self, Kind},
     say, Res,
 };
 use core::arch::asm;

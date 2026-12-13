@@ -24,12 +24,12 @@ python media_spl.py --prebuilt nor   "boottrace show"
 
 ## 发现与回退
 
-参考 [U-Boot xPL](https://docs.u-boot.org/en/latest/develop/spl.html) 和[设备树启动顺序](https://github.com/u-boot/u-boot/blob/v2025.10/arch/arm/mach-rockchip/spl-boot-order.c)。[早期设备树](bsp/imx8mp_evk/ddr/sd.dts) 的 chosen 节点通过 `u-boot,spl-boot-order = &sd, &emmc, &nor;` 排序。可改为 `&nor, &sd, &emmc` 再编译 SPL。当前解析带 bootph-pre-ram 标记的已启用根级控制器路径，要求引用唯一。顺序由内嵌树决定，介质内 DTB 供二阶段使用。
+参考 [U-Boot xPL](https://docs.u-boot.org/en/latest/develop/spl.html) 和[设备树启动顺序](https://github.com/u-boot/u-boot/blob/v2025.10/arch/arm/mach-rockchip/spl-boot-order.c)。[早期设备树](bsp/imx8mp_evk/spl/sd.dts) 的 chosen 节点通过 `u-boot,spl-boot-order = &sd, &emmc, &nor;` 排序。可改为 `&nor, &sd, &emmc` 再编译 SPL。当前解析带 bootph-pre-ram 标记的已启用根级控制器路径，要求引用唯一。顺序由内嵌树决定，介质内 DTB 供二阶段使用。
 
-[通用读取接口](src/spl/media.rs)按 512 字节逻辑扇区读首部，再按 FIT 总长读取，单份上限 2 MiB。[板级入口](bsp/imx8mp_evk/ddr/stage.rs)负责探测和切换。
+[通用读取接口](src/spl/media.rs)按 512 字节逻辑扇区读首部，再按 FIT 总长读取，单份上限 2 MiB。[板级入口](bsp/imx8mp_evk/spl/stage.rs)负责探测和切换。
 
-- SD、NOR 依次尝试 A 和 B。[NOR 驱动](bsp/imx8mp_evk/ddr/nor.rs)按 [QEMU ECSPI 模型](https://github.com/qemu/qemu/blob/v10.2.0/hw/ssi/imx_spi.c)先通过 0x9f 识别 W25Q64（ef4017）或 W25Q256（ef4019），采用 0x03、24 位地址、单线顺序读。W25Q256 容量 32 MiB，当前启动窗口限制在低 16 MiB。其他 ID 会终止该介质的探测。
-- [eMMC 驱动](bsp/imx8mp_evk/ddr/usdhc.rs)从 EXT_CSD 读取启动分区容量和配置。BOOT_PARTITION_ENABLE 为 2 时优先 Boot1，其余优先 Boot0。每分区一个 FIT，所以两者都显示 slot=a。CMD6 仅切换 PARTITION_ACCESS，轮询 CMD13 并回读，每次尝试后恢复原值，恢复失败即停机。[QEMU eMMC](https://github.com/qemu/qemu/blob/v10.2.0/hw/sd/sd.c) 测试文件依次放 2 MiB Boot0、2 MiB Boot1、8 MiB 用户区。实板按硬件分区寻址。
+- SD、NOR 依次尝试 A 和 B。[NOR 驱动](src/drivers/spi/imx_ecspi.rs)按 [QEMU ECSPI 模型](https://github.com/qemu/qemu/blob/v10.2.0/hw/ssi/imx_spi.c)先通过 0x9f 识别 W25Q64（ef4017）或 W25Q256（ef4019），采用 0x03、24 位地址、单线顺序读。W25Q256 容量 32 MiB，当前启动窗口限制在低 16 MiB。其他 ID 会终止该介质的探测。
+- [eMMC 驱动](src/drivers/mmc/imx_usdhc.rs)从 EXT_CSD 读取启动分区容量和配置。BOOT_PARTITION_ENABLE 为 2 时优先 Boot1，其余优先 Boot0。每分区一个 FIT，所以两者都显示 slot=a。CMD6 仅切换 PARTITION_ACCESS，轮询 CMD13 并回读，每次尝试后恢复原值，恢复失败即停机。[QEMU eMMC](https://github.com/qemu/qemu/blob/v10.2.0/hw/sd/sd.c) 测试文件依次放 2 MiB Boot0、2 MiB Boot1、8 MiB 用户区。实板按硬件分区寻址。
 - 读取或 FIT 校验失败时继续下一候选，全部耗尽后输出 `spl recovery required` 并停在 OCRAM。示例主备使用同一程序，版本标为 2 和 1，方便追踪。跳转后的健康确认、试启动次数和版本回滚由上层升级策略管理。
 
 ## FIT 和 TF-A

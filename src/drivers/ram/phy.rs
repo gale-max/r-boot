@@ -1,6 +1,6 @@
 //! i.MX8M DDR PHY PMU protocol. Addresses here are PHY word indices.
 //! See U-Boot v2025.10 drivers/ddr/imx/phy/{helper,ddrphy_train,ddrphy_utils}.c.
-use crate::{
+use super::{
     sequence::{Bus, Op, Sequence},
     Training,
 };

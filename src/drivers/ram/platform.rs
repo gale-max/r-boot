@@ -1,5 +1,5 @@
 //! Table-backed cold-start adapter. Board data resides in ROM/OCRAM.
-use crate::{
+use super::{
     phy::{Firmware, PhyBus, Trainer},
     sequence::{Bus, Op, Sequence},
     Controller, Point, Profile, Step,

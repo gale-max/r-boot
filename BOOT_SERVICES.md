@@ -93,7 +93,7 @@ pxe boot virt
 
 ## SPI 和命名分区
 
-[驱动](src/drivers/spi.rs) 将总线事务与芯片命令分开。sf probe 和 nand probe 按启动树的 spi-gpio、PL061、低有效片选 0 和 1 探测，使用模式 0。NOR 目标 JEDEC ef4017，8 MiB，256 字节页、4 KiB 擦除块。NAND 目标 efaa21，128 MiB，2048 字节数据页加 64 字节 OOB，128 KiB 擦除块。NAND 写入按整页对齐，检查坏块首个 OOB 字节和芯片状态，坏块操作返回错误。
+[驱动](src/drivers/spi/mod.rs) 将总线事务与芯片命令分开。sf probe 和 nand probe 按启动树的 spi-gpio、PL061、低有效片选 0 和 1 探测，使用模式 0。NOR 目标 JEDEC ef4017，8 MiB，256 字节页、4 KiB 擦除块。NAND 目标 efaa21，128 MiB，2048 字节数据页加 64 字节 OOB，128 KiB 擦除块。NAND 写入按整页对齐，检查坏块首个 OOB 字节和芯片状态，坏块操作返回错误。
 
 默认 QEMU virt 使用命令级仿真测试 SPI。sandbox 每次创建一片新的易失介质，每片最多 256 个 2 KiB 已写入页。以下示例仅操作仿真介质。使用 python run.py，先通过 test.py 准备 target/pattern.bin。
 
