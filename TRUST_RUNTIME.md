@@ -70,3 +70,20 @@ bootmenu show 30
 ```
 
 图形截图检查需要 Pillow，浏览器检查需要 Chrome 和 Playwright，重新签名需要 cryptography 及本地私钥。test_spi_persist.py 使用临时盘跨进程验证数据和坏块标记。test_gui.py 通过 QMP 发送真实键盘事件，校验屏幕选区和 Linux 命令行。Profiles 附加安全版和 EL2 Hub 测试。以上范围为 QEMU 功能回归，UEFI SCT 和物理板验收另行开展。
+
+## NOR 增量更新
+
+命令参数按十六进制输入。以下示例在 virt 上使用临时 sandbox，先通过 TFTP 将测试文件加载到 RAM。
+
+```text
+sf sandbox
+tftp 48000000 pattern.bin
+sf update 48000000 10ff0 200
+sf update 48000000 10ff0 200
+mtd part nor0:64K(rom)ro,64K(cfg),-(data)
+mtd pupdate cfg 48000000 ff0 200
+```
+
+`sf update` 依次接收源地址、芯片偏移、长度，直接操作裸 NOR。需要分区边界与只读检查时使用 `mtd pupdate 分区名 源地址 分区内偏移 长度`，分区首尾应对齐 4 KiB。命令形式参考 [U-Boot sf](https://docs.u-boot.org/en/latest/usage/cmd/sf.html)。
+
+RBoot 保留首尾扇区内的其他字节。每个 4 KiB 扇区独立比较，仅在需要将位从 0 改为 1 时擦除，按 256 字节页编程，整扇区回读校验后再处理下一扇区。输出 erased、pages、skipped 分别统计擦除扇区数、编程页数、跳过扇区数。更新期间掉电可能使正在处理的扇区不完整。固件升级应写入备用槽，验签并校验后切换。使用 `python test_spi_persist.py` 验证跨扇区写入及重启后的内容。

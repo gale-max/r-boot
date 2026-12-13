@@ -288,6 +288,62 @@ impl Chip {
         }
         self.ready(if self.nand { 8 } else { 0 })
     }
+    // Preserve both edges of an unaligned update. Verify the entire sector,
+    // including untouched bytes, before starting the next erase.
+    fn update(&mut self, a: usize, data: &[u8]) -> Res {
+        const SECTOR: usize = 4096;
+        let mut image = Box::new([0u8; SECTOR]);
+        let mut check = [0; 256];
+        let (mut erased, mut skipped, mut pages) = (0, 0, 0);
+        let end = a + data.len();
+        for base in (a / SECTOR * SECTOR..end).step_by(SECTOR) {
+            for (i, dst) in image.chunks_mut(PAGE).enumerate() {
+                self.read(base / PAGE + i, 0, dst)?;
+            }
+            let start = a.max(base);
+            let stop = end.min(base + SECTOR);
+            let old = &mut image[start - base..stop - base];
+            let new = &data[start - a..stop - a];
+            if old == new {
+                skipped += 1;
+                continue;
+            }
+            let erase = old.iter().zip(new).any(|(x, y)| x & y != *y);
+            old.copy_from_slice(new);
+            if erase {
+                self.bus.xfer(&[6], &[], &mut [])?;
+                self.bus.xfer(&cmd(0x20, base), &[], &mut [])?;
+                self.ready(0)?;
+                erased += 1;
+            }
+            for (i, page) in image.chunks_exact(256).enumerate() {
+                let x = base + i * 256;
+                self.read(x / PAGE, x % PAGE, &mut check)?;
+                if check != page {
+                    if check.iter().zip(page).any(|(x, y)| x & y != *y) {
+                        return Err("flash erase verify");
+                    }
+                    self.program(x / PAGE, x % PAGE, page)?;
+                    pages += 1;
+                }
+            }
+            for (i, page) in image.chunks_exact(256).enumerate() {
+                let x = base + i * 256;
+                self.read(x / PAGE, x % PAGE, &mut check)?;
+                if check != page {
+                    return Err("flash verify");
+                }
+            }
+        }
+        say!(
+            "update {} bytes erased={} pages={} skipped={}",
+            data.len(),
+            erased,
+            pages,
+            skipped
+        );
+        Ok(())
+    }
     fn io(&mut self, op: &str, mem: usize, a: usize, n: usize) -> Res {
         let erase = if self.nand { BLOCK } else { 4096 };
         let cap = if self.nand { NAND } else { NOR };
@@ -300,6 +356,14 @@ impl Chip {
             }
         } else {
             range(mem, n)?
+        }
+        if op == "update" {
+            if self.nand {
+                return Err("update requires nor");
+            }
+            return self.update(a, unsafe {
+                core::slice::from_raw_parts(mem as *const u8, n)
+            });
         }
         if self.nand {
             for b in (a / BLOCK)..=((a + n - 1) / BLOCK) {
@@ -426,7 +490,7 @@ impl Flash {
                 say!("nand block {:x} bad={}", p, c.bad(p)?);
                 Ok(())
             }
-            "read" | "write" | "erase" => {
+            "read" | "write" | "erase" | "update" => {
                 let mem = if op == "erase" { 0 } else { arg(&mut a)? };
                 c.io(op, mem, arg(&mut a)?, arg(&mut a)?)
             }
@@ -472,6 +536,10 @@ impl Flash {
         let len = arg(&mut a)?;
         if len == 0 || offset > part.len || len > part.len - offset {
             return Err("partition bounds");
+        }
+        if op == "pupdate" && (part.dev != "nor0" || !(part.start | part.len).is_multiple_of(4096))
+        {
+            return Err("update requires aligned nor partition");
         }
         let at = part.start + offset;
         if part.dev == "cfi1" {

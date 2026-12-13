@@ -42,7 +42,11 @@ def pad(b):
     return b+bytes(-len(b)%4)
 
 
-def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, linux=False, spl_dtb=None, bl31=None):
+def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, linux=False, spl_dtb=None, bl31=None, external=None):
+    if external is not None and (spl_dtb is None or external not in ("offset", "position")):
+        raise ValueError("external layout requires SPL offset or position")
+    tail = bytearray()
+    positions = []
     if bl31 is not None and (spl_dtb is None or not 4 <= len(bl31) <= 0x20000):
         raise ValueError("BL31 requires an SPL FIT and must fit 128 KiB")
     if spl_dtb is not None and (version is None or compressed or ramdisk is not None or rootfs is not None or linux):
@@ -81,7 +85,12 @@ def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, lin
         elif name != "fdt":
             prop("os", "u-boot" if kind == "firmware" else "linux")
         prop("compression", compression)
-        prop("data", data)
+        if external:
+            positions.append((prop("data-"+external, u32(len(tail))),len(tail)))
+            prop("data-size", u32(len(data)))
+            tail.extend(pad(data))
+        else:
+            prop("data", data)
         begin("hash-1")
         prop("algo", "sha256")
         prop("value", hashlib.sha256(data).digest())
@@ -132,9 +141,15 @@ def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, lin
     size = 56+len(tree)+len(names)
     blob = bytearray(struct.pack(">10I", 0xd00dfeed, size, 56, 56+len(tree), 40,
                                  17, 16, 0, len(names), len(tree))+bytes(16)+tree+names)
+    if external:
+        blob = bytearray(pad(blob))
+        blob[4:8] = u32(len(blob))
+        if external == "position":
+            for at,offset in positions:
+                blob[at:at+4] = u32(len(blob)+offset)
     if fw:
         blob[sigpos:sigpos+64] = keys().sign(hashlib.sha256(DOMAIN+blob).digest())
-    return blob
+    return blob + tail
 
 
 if __name__ == "__main__":

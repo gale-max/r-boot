@@ -4,15 +4,38 @@ use core::ptr::{read_volatile, write_volatile};
 pub struct Nor {
     base: usize,
     cursor: Option<u32>,
+    size: u64,
 }
 impl Nor {
     pub fn open(base: usize) -> Result<Self> {
         if base != 0x30840000 {
             return Err("spi controller");
         }
-        let dev = Self { base, cursor: None };
+        let mut dev = Self {
+            base,
+            cursor: None,
+            size: 0,
+        };
         dev.write(8, 0);
         dev.write(8, 0x11);
+        // Consume all six ID bytes before starting the continuous READ.
+        let mut id = [0; 4];
+        dev.burst(0x9f000000, &mut id)?;
+        dev.write(8, 0x11 | (23 << 20));
+        dev.write(4, 0);
+        dev.write(8, 0x15 | (23 << 20));
+        dev.receive()?;
+        dev.size = match id[1..] {
+            [0xef, 0x40, 0x17] => {
+                super::say("spi nor w25q64 jedec=ef4017\n");
+                8 << 20
+            }
+            [0xef, 0x40, 0x19] => {
+                super::say("spi nor w25q256 jedec=ef4019\n");
+                32 << 20
+            }
+            _ => return Err("spi jedec"),
+        };
         Ok(dev)
     }
     fn write(&self, reg: usize, value: u32) {
@@ -29,16 +52,19 @@ impl Nor {
         }
         self.write(8, mode | 4);
         for chunk in out.chunks_exact_mut(4) {
-            let mut limit = 100000;
-            while self.read(24) & 8 == 0 {
-                limit -= 1;
-                if limit == 0 {
-                    return Err("spi timeout");
-                }
-            }
-            chunk.copy_from_slice(&self.read(0).to_be_bytes());
+            chunk.copy_from_slice(&self.receive()?.to_be_bytes());
         }
         Ok(())
+    }
+    fn receive(&self) -> Result<u32> {
+        let mut limit = 100000;
+        while self.read(24) & 8 == 0 {
+            limit -= 1;
+            if limit == 0 {
+                return Err("spi timeout");
+            }
+        }
+        Ok(self.read(0))
     }
     fn next(&mut self, out: &mut [u8]) -> Result<()> {
         for chunk in out.chunks_exact_mut(128) {
@@ -50,10 +76,10 @@ impl Nor {
 }
 impl Media for Nor {
     fn capacity(&self) -> u64 {
-        8 << 20
+        self.size.min(1 << 24)
     }
     fn sector(&mut self, lba: u32, out: &mut [u8]) -> Result<()> {
-        if out.len() != 512 || lba >= 16384 {
+        if out.len() != 512 || u64::from(lba) * 512 >= self.capacity() {
             return Err("spi range");
         }
         if self.cursor.is_none() {

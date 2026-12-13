@@ -363,7 +363,7 @@ impl Monitor {
                     mtd::info(dm)?;
                     flash.list()
                 }
-                mode @ ("part" | "pread" | "pwrite" | "perase") => {
+                mode @ ("part" | "pread" | "pwrite" | "pupdate" | "perase") => {
                     flash.partition(dm, env, mode, words)?
                 }
                 "erase" => mtd::erase(dm, num(a()?)?)?,

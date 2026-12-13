@@ -53,8 +53,8 @@ register! {
     Meminfo,"meminfo","","";
     Dump,"md md.b","addr [bytes]","";
     Crc,"crc32","addr bytes","";
-    Mtd,"mtd","list|erase|read|write|part|pread|pwrite|perase","list erase read write part pread pwrite perase";
- Spi,"sf nand","sandbox|attach|detach|probe|info|read|write|erase|bad|markbad","sandbox attach detach probe info read write erase bad markbad";
+    Mtd,"mtd","list|erase|read|write|part|pread|pwrite|pupdate|perase","list erase read write part pread pwrite pupdate perase";
+ Spi,"sf nand","sandbox|attach|detach|probe|info|read|write|update|erase|bad|markbad","sandbox attach detach probe info read write update erase bad markbad";
     Flinfo,"flinfo","","";
     Erase,"erase","offset","";
     Usb,"usb","start|reset|rescan|tree|storage|info|read|write","start reset rescan tree storage info read write";

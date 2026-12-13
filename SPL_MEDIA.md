@@ -26,13 +26,13 @@ python media_spl.py --prebuilt nor   "boottrace show"
 
 [通用读取接口](src/spl/media.rs)按 512 字节逻辑扇区读首部，再按 FIT 总长读取，单份上限 2 MiB。[板级入口](bsp/imx8mp_evk/ddr/stage.rs)负责探测和切换。
 
-- SD、NOR 依次尝试 A 和 B。[NOR 驱动](bsp/imx8mp_evk/ddr/nor.rs)按 [QEMU ECSPI 模型](https://github.com/qemu/qemu/blob/v10.2.0/hw/ssi/imx_spi.c)读取 8 MiB W25Q64，采用 0x03、24 位地址、单线顺序读。
+- SD、NOR 依次尝试 A 和 B。[NOR 驱动](bsp/imx8mp_evk/ddr/nor.rs)按 [QEMU ECSPI 模型](https://github.com/qemu/qemu/blob/v10.2.0/hw/ssi/imx_spi.c)先通过 0x9f 识别 W25Q64（ef4017）或 W25Q256（ef4019），采用 0x03、24 位地址、单线顺序读。W25Q256 容量 32 MiB，当前启动窗口限制在低 16 MiB。其他 ID 会终止该介质的探测。
 - [eMMC 驱动](bsp/imx8mp_evk/ddr/usdhc.rs)从 EXT_CSD 读取启动分区容量和配置。BOOT_PARTITION_ENABLE 为 2 时优先 Boot1，其余优先 Boot0。每分区一个 FIT，所以两者都显示 slot=a。CMD6 仅切换 PARTITION_ACCESS，轮询 CMD13 并回读，每次尝试后恢复原值，恢复失败即停机。[QEMU eMMC](https://github.com/qemu/qemu/blob/v10.2.0/hw/sd/sd.c) 测试文件依次放 2 MiB Boot0、2 MiB Boot1、8 MiB 用户区。实板按硬件分区寻址。
 - 读取或 FIT 校验失败时继续下一候选，全部耗尽后输出 `spl recovery required` 并停在 OCRAM。示例主备使用同一程序，版本标为 2 和 1，方便追踪。跳转后的健康确认、试启动次数和版本回滚由上层升级策略管理。
 
 ## FIT 和 TF-A
 
-[解析器](src/spl/fit.rs)参考 [SPL FIT](https://github.com/u-boot/u-boot/blob/v2025.10/common/spl/spl_fit.c)，按 configurations/default 和节点引用解析未压缩内嵌数据。整包采用项目 RBOOT-FIT-V1 Ed25519 签名，每个被选镜像核对 SHA-256。支持[直接交接](SD_SPL.md)的 RBoot 和 DTB，以及下列三镜像配置。当前限定单个 BL33 loadable，BL32、外置数据及通用 mkimage RSA 签名另需适配。
+[解析器](src/spl/fit.rs)参考 [SPL FIT](https://github.com/u-boot/u-boot/blob/v2025.10/common/spl/spl_fit.c)，按 configurations/default 和节点引用解析未压缩的内嵌或外置数据。项目 RBOOT-FIT-V1 Ed25519 签名覆盖 FIT 树及其哈希节点，每个被选镜像核对 SHA-256。支持[直接交接](SD_SPL.md)的 RBoot 和 DTB，以及下列三镜像配置。当前限定单个 BL33 loadable，BL32 及通用 mkimage RSA 签名另需适配。
 
 | 配置项 | 内容 | 加载地址 |
 |---|---|---|
@@ -41,6 +41,12 @@ python media_spl.py --prebuilt nor   "boottrace show"
 | fdt | 板级 DTB | 0x40000000 |
 
 [交接代码](src/spl/atf.rs)参考 [U-Boot SPL ATF](https://github.com/u-boot/u-boot/blob/v2025.10/common/spl/spl_atf.c) 和 [TF-A i.MX8MP 入口](https://github.com/TrustedFirmware-A/trusted-firmware-a/blob/v2.12.0/plat/imx/imx8m/imx8mp/imx8mp_bl31_setup.c)。SPL 在 0x00947000 构造 v2 bl_params，x0 传参数表、x1 传 DTB。BL31 从表中读取 BL33 入口，以 EL2h 进入 RBoot，x0 为 DTB，x1 为 0x00946000 的启动记录。RBoot 切至 EL1。
+
+## FIT 外置数据
+
+`fit_tool.build` 的 SPL 模式接受 external="offset" 或 external="position"。前者以 FIT 树末端向上对齐到 4 字节后为基准，后者以当前副本开头为基准。两者均使用 data-size 指明实际字节数。默认省略 external 时仍生成内嵌数据。
+
+`python media_spl.py nor "boottrace show"` 生成 W25Q64 镜像，A 副本使用 data-offset，B 副本使用 data-position。SPL 先验签，再检查外置数据范围及分区容量，从上次读取的下一个扇区继续读取。外置内容由签名树中的哈希约束，头部和载荷合计上限 2 MiB。测试还覆盖 W25Q256、外置 BL31 损坏、签名有效但位置越界、备用副本接管。i.MX8MP SPL 只读取启动介质，运行时增量更新使用独立的 virt SPI 后端。
 
 ## 从源码重建和回归
 

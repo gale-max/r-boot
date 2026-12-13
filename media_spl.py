@@ -14,9 +14,9 @@ EMMC = OUT / "atf-emmc.raw"
 NOR = OUT / "atf-nor.raw"
 
 
-def bundle(version):
+def bundle(version, external=None):
     return build(Path("target/rboot-imx8mp.bin").read_bytes(), version,
-                 compressed=False, spl_dtb=DTB.read_bytes(), bl31=BL31.read_bytes())
+                 compressed=False, spl_dtb=DTB.read_bytes(), bl31=BL31.read_bytes(), external=external)
 
 
 def write_emmc(path, boot0, boot1):
@@ -38,7 +38,7 @@ def prepare():
     primary, secondary = bundle(2), bundle(1)
     write_image(SD, primary, secondary)
     write_emmc(EMMC, primary, secondary)
-    write_image(NOR, primary, secondary)
+    write_image(NOR, bundle(2, "offset"), bundle(1, "position"))
 
 
 def devices(sd=None, emmc=None, boot=0, nor=None):
@@ -49,8 +49,11 @@ def devices(sd=None, emmc=None, boot=0, nor=None):
         args += ["-drive", f"if=none,id=mmc,file={emmc.as_posix()},format=raw,snapshot=on",
                  "-device", f"emmc,bus=sd-bus,drive=mmc,boot-partition-size={LIMIT},boot-config={(boot+1)<<3}"]
     if nor is not None:
+        chip = {8 << 20: "w25q64", 32 << 20: "w25q256"}.get(nor.stat().st_size)
+        if chip is None:
+            raise ValueError("NOR image must be 8 or 32 MiB")
         args += ["-drive", f"if=none,id=nor,file={nor.as_posix()},format=raw,snapshot=on",
-                 "-device", "w25q64,bus=spi,drive=nor"]
+                 "-device", f"{chip},bus=spi,drive=nor"]
     return args
 
 

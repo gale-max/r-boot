@@ -1,4 +1,4 @@
-//! Inline, uncompressed RBoot firmware + DTB FITs. Project Ed25519 signing convention.
+//! Inline and external uncompressed RBoot firmware + DTB FITs. Project Ed25519 signing convention.
 use ddr::{
     early::Model,
     fdt::{cell, Node, Tree},
@@ -29,7 +29,34 @@ fn node<'a>(tree: &Tree<'a>, path: &[&str]) -> Result<Node<'a>> {
     })?;
     result.ok_or("fit missing node")
 }
-fn data<'a>(tree: &Tree<'a>, name: &str, kind: &str) -> Result<&'a [u8]> {
+// External offsets are relative to the aligned end of the FIT metadata.
+// Positions are relative to the start of this slot, never the whole device.
+fn external(n: Node<'_>, header: usize) -> Result<Option<core::ops::Range<usize>>> {
+    let field = |key| match n.prop(key) {
+        None => Ok(None),
+        Some(b) if b.len() == 4 => cell(b, 0).map(Some),
+        _ => Err("fit external cell"),
+    };
+    let start = header.next_multiple_of(4);
+    let (pos, len) = match (
+        n.prop("data"),
+        field("data-offset")?,
+        field("data-position")?,
+        field("data-size")?,
+    ) {
+        (Some(_), None, None, None) => return Ok(None),
+        (None, Some(off), None, Some(len)) => (start.checked_add(off).ok_or("fit offset")?, len),
+        (None, None, Some(pos), Some(len)) => (pos, len),
+        _ => return Err("fit data layout"),
+    };
+    let end = pos.checked_add(len).ok_or("fit extent")?;
+    if pos < start || len == 0 || end > super::media::SLOT_SIZE {
+        return Err("fit extent");
+    }
+    Ok(Some(pos..end))
+}
+
+fn data<'a>(blob: &'a [u8], tree: &Tree<'a>, name: &str, kind: &str) -> Result<&'a [u8]> {
     let n = node(tree, &["images", name])?;
     if n.text("type") != Some(kind)
         || n.text("arch") != Some("arm64")
@@ -37,7 +64,10 @@ fn data<'a>(tree: &Tree<'a>, name: &str, kind: &str) -> Result<&'a [u8]> {
     {
         return Err("fit format");
     }
-    let bytes = n.prop("data").ok_or("fit data")?;
+    let bytes = match external(n, cell(blob, 4)?)? {
+        Some(range) => blob.get(range).ok_or("fit extent")?,
+        None => n.prop("data").ok_or("fit data")?,
+    };
     let h = node(tree, &["images", name, "hash-1"])?;
     if h.text("algo") != Some("sha256") || h.prop("value") != Some(&Sha256::digest(bytes)[..]) {
         return Err("fit hash");
@@ -51,7 +81,7 @@ fn reference<'a>(n: Node<'a>, key: &str) -> Result<&'a str> {
     }
     Ok(val)
 }
-pub fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
+pub fn verified_extent(blob: &[u8]) -> Result<usize> {
     if cell(blob, 4)? != blob.len() {
         return Err("fit size");
     }
@@ -72,6 +102,25 @@ pub fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
     if root.text("compatible") != Some("rboot,imx8mp-evk-spl") {
         return Err("fit board");
     }
+    let mut extent = blob.len();
+    let mut images = false;
+    tree.walk(|n| {
+        if n.depth == 1 {
+            images = n.name == "images" && n.enabled;
+        } else if n.depth == 2 && images && n.enabled {
+            if let Some(range) = external(n, blob.len())? {
+                extent = extent.max(range.end);
+            }
+        }
+        Ok(())
+    })?;
+    Ok(extent)
+}
+
+// Called only after verified_extent authenticated the header and hash nodes.
+pub fn parse_verified(blob: &[u8], bank: Region) -> Result<Image<'_>> {
+    let tree = Tree::parse(blob)?;
+    let root = node(&tree, &[])?;
     let version = root.width("rboot,version", 0)? as u32;
     if version == 0 {
         return Err("fit version");
@@ -86,7 +135,7 @@ pub fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
         (Some("u-boot"), None) => (primary, None),
         (Some("arm-trusted-firmware"), Some(_)) => {
             let second = reference(config, "loadables")?;
-            let bytes = data(&tree, primary, "firmware")?;
+            let bytes = data(blob, &tree, primary, "firmware")?;
             if !(4..=128 * 1024).contains(&bytes.len()) {
                 return Err("fit atf size");
             }
@@ -115,7 +164,7 @@ pub fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
             }
         }
     }
-    let code = data(&tree, uboot, "firmware")?;
+    let code = data(blob, &tree, uboot, "firmware")?;
     if code.len() < 28
         || code[..4] != 0x14000006u32.to_le_bytes()
         || &code[4..12] != b"RBOOT64!"
@@ -123,7 +172,7 @@ pub fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
     {
         return Err("fit entry");
     }
-    let dtb = data(&tree, fdt, "flat_dt")?;
+    let dtb = data(blob, &tree, fdt, "flat_dt")?;
     ddr::spl::check_dtb(dtb, dtb.len()).map_err(|_| "fit dtb")?;
     let dt = Tree::parse(dtb)?;
     if node(&dt, &[])?.text("compatible") != Some("fsl,imx8mp-evk") {

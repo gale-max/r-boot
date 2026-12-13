@@ -340,13 +340,17 @@ fn from_media(ports: [Option<usize>; 3], bank: Region) -> Loaded {
                     say("\n")
                 }
             },
-            0x30840000 => {
-                if let Ok(mut dev) = nor::Nor::open(base) {
+            0x30840000 => match nor::Nor::open(base) {
+                Ok(mut dev) => {
                     if let Some(image) = attempt(&mut dev, Nor, bank) {
                         return image;
                     }
                 }
-            }
+                Err(e) => {
+                    say(e);
+                    say("\n");
+                }
+            },
             _ => stop("unknown boot controller\n"),
         }
     }

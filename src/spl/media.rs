@@ -56,7 +56,19 @@ pub fn read<'a>(
             &mut buf[i * SECTOR..(i + 1) * SECTOR],
         )?;
     }
-    fit::parse(&buf[..size], bank)
+    let total = fit::verified_extent(&buf[..size])?;
+    if total > buf.len()
+        || (u64::from(lba) + total.div_ceil(SECTOR) as u64) * SECTOR as u64 > dev.capacity()
+    {
+        return Err("slot extent");
+    }
+    for i in size.div_ceil(SECTOR)..total.div_ceil(SECTOR) {
+        dev.sector(
+            lba.checked_add(i as u32).ok_or("lba overflow")?,
+            &mut buf[i * SECTOR..(i + 1) * SECTOR],
+        )?;
+    }
+    fit::parse_verified(&buf[..total], bank)
 }
 
 /// Resolve absolute paths in /chosen against enabled, tagged root controllers.
