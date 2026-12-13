@@ -15,15 +15,16 @@ SLOTS = (1 << 20, 4 << 20)
 LIMIT = 2 << 20
 
 
-def compile_stage(dts=BOARD / "sd.dts", dtb=DTB, stage=STAGE):
+def compile_stage(dts=BOARD / "sd.dts", dtb=DTB, stage=STAGE, features="sd"):
     OUT.mkdir(exist_ok=True, parents=True)
-    subprocess.run(["wsl", "-d", "ubuntu-jammy", "-e", "dtc", "-I", "dts", "-O", "dtb",
+    if dts is not None:
+        subprocess.run(["wsl", "-d", "ubuntu-jammy", "-e", "dtc", "-I", "dts", "-O", "dtb",
                     "-o", dtb.as_posix(), dts.as_posix()], check=True)
     env = dict(os.environ, SPL_DTB=str(dtb.resolve()), CARGO_HOME=str(Path(".cargo-cache").resolve()))
     env["CARGO_ENCODED_RUSTFLAGS"] = f"--remap-path-prefix={Path.cwd()}=/rboot"
     subprocess.run(["cargo", "rustc", "--locked", "--manifest-path", BOARD / "Cargo.toml",
                     "--target", TARGET, "--target-dir", OUT / "sd-build", "--release",
-                    "--bin", "rboot-sd-spl", "--", f"-Clink-arg=-T{(BOARD / 'stage.ld').resolve()}"],
+                    "--features", features, "--bin", "rboot-sd-spl", "--", f"-Clink-arg=-T{(BOARD / 'stage.ld').resolve()}"],
                    env=env, check=True)
     elf = OUT / "sd-build" / TARGET / "release" / "rboot-sd-spl"
     subprocess.run(["llvm-objcopy", "-O", "binary", elf, stage], check=True)

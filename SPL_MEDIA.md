@@ -1,5 +1,7 @@
 # i.MX8MP EVK 多介质 SPL
 
+本页介绍默认只读前级。独立的 [RSA 和 NOR 升级配置](FIT_NOR.md)支持标准 mkimage 配置签名、完整 32 MiB 寻址及试启动回退。
+
 ## 运行和判断结果
 
 在解压后的发布包根目录执行。环境为 Python 3.13、QEMU 10.2.0。预构建模式直接使用包内镜像，省略串口命令可进入交互模式。
@@ -32,7 +34,7 @@ python media_spl.py --prebuilt nor   "boottrace show"
 
 ## FIT 和 TF-A
 
-[解析器](src/spl/fit.rs)参考 [SPL FIT](https://github.com/u-boot/u-boot/blob/v2025.10/common/spl/spl_fit.c)，按 configurations/default 和节点引用解析未压缩的内嵌或外置数据。项目 RBOOT-FIT-V1 Ed25519 签名覆盖 FIT 树及其哈希节点，每个被选镜像核对 SHA-256。支持[直接交接](SD_SPL.md)的 RBoot 和 DTB，以及下列三镜像配置。当前限定单个 BL33 loadable，BL32 及通用 mkimage RSA 签名另需适配。
+[解析器](src/spl/fit.rs)参考 [SPL FIT](https://github.com/u-boot/u-boot/blob/v2025.10/common/spl/spl_fit.c)，按 configurations/default 和节点引用解析未压缩的内嵌或外置数据。项目 RBOOT-FIT-V1 Ed25519 签名覆盖 FIT 树及其哈希节点，每个被选镜像核对 SHA-256。支持[直接交接](SD_SPL.md)的 RBoot 和 DTB，以及下列三镜像配置。当前限定单个 BL33 loadable，BL32 另需适配。
 
 | 配置项 | 内容 | 加载地址 |
 |---|---|---|
@@ -46,7 +48,7 @@ python media_spl.py --prebuilt nor   "boottrace show"
 
 `fit_tool.build` 的 SPL 模式接受 external="offset" 或 external="position"。前者以 FIT 树末端向上对齐到 4 字节后为基准，后者以当前副本开头为基准。两者均使用 data-size 指明实际字节数。默认省略 external 时仍生成内嵌数据。
 
-`python media_spl.py nor "boottrace show"` 生成 W25Q64 镜像，A 副本使用 data-offset，B 副本使用 data-position。SPL 先验签，再检查外置数据范围及分区容量，从上次读取的下一个扇区继续读取。外置内容由签名树中的哈希约束，头部和载荷合计上限 2 MiB。测试还覆盖 W25Q256、外置 BL31 损坏、签名有效但位置越界、备用副本接管。i.MX8MP SPL 只读取启动介质，运行时增量更新使用独立的 virt SPI 后端。
+`python media_spl.py nor "boottrace show"` 生成 W25Q64 镜像，A 副本使用 data-offset，B 副本使用 data-position。SPL 先验签，再检查外置数据范围及分区容量，从上次读取的下一个扇区继续读取。外置内容由签名树中的哈希约束，头部和载荷合计上限 2 MiB。测试还覆盖 W25Q256、外置 BL31 损坏、签名有效但位置越界、备用副本接管。本页的默认 SPL 配置只读取启动介质，运行时增量更新使用独立的 virt SPI 后端。
 
 ## 从源码重建和回归
 

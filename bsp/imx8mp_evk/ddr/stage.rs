@@ -78,6 +78,8 @@ mod fit;
 mod media;
 #[cfg(feature = "sd")]
 mod nor;
+#[cfg(feature = "nor-managed")]
+mod nor_boot;
 #[cfg(feature = "sd")]
 mod usdhc;
 const SOURCE: usize = 0x45000000;
@@ -237,9 +239,23 @@ struct Loaded {
 }
 #[cfg(feature = "sd")]
 fn attempt(dev: &mut impl media::Media, kind: media::Device, bank: Region) -> Option<Loaded> {
+    attempt_slots(
+        dev,
+        kind,
+        bank,
+        kind.locations().iter().copied().enumerate(),
+    )
+}
+#[cfg(feature = "sd")]
+fn attempt_slots(
+    dev: &mut impl media::Media,
+    kind: media::Device,
+    bank: Region,
+    slots: impl Iterator<Item = (usize, u32)>,
+) -> Option<Loaded> {
     // Minimum bank covers both buffers. No references survive a rejected copy.
     let buf = unsafe { core::slice::from_raw_parts_mut(SOURCE as *mut u8, media::SLOT_SIZE) };
-    for (i, &lba) in kind.locations().iter().enumerate() {
+    for (i, lba) in slots {
         let image = match media::read(dev, buf, lba, bank) {
             Ok(v) => v,
             Err(e) => {
@@ -342,7 +358,15 @@ fn from_media(ports: [Option<usize>; 3], bank: Region) -> Loaded {
             },
             0x30840000 => match nor::Nor::open(base) {
                 Ok(mut dev) => {
-                    if let Some(image) = attempt(&mut dev, Nor, bank) {
+                    #[cfg(feature = "nor-managed")]
+                    let choice = nor_boot::boot(&mut dev, bank).unwrap_or_else(|e| {
+                        say(e);
+                        say("\n");
+                        None
+                    });
+                    #[cfg(not(feature = "nor-managed"))]
+                    let choice = attempt(&mut dev, Nor, bank);
+                    if let Some(image) = choice {
                         return image;
                     }
                 }

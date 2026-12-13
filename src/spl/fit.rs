@@ -1,14 +1,20 @@
-//! Inline and external uncompressed RBoot firmware + DTB FITs. Project Ed25519 signing convention.
+//! Inline and external uncompressed RBoot firmware + DTB FITs. Signature policy selected at build time.
 use ddr::{
     early::Model,
     fdt::{cell, Node, Tree},
     Region,
 };
+#[cfg(feature = "fit-rsa")]
+#[path = "fit_rsa.rs"]
+mod rsa;
+#[cfg(not(feature = "fit-rsa"))]
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 type Result<T> = core::result::Result<T, &'static str>;
 pub const BL31: usize = 0x970000;
 pub struct Image<'a> {
+    #[cfg(feature = "nor-managed")]
+    pub blob: &'a [u8],
     pub bl31: Option<&'a [u8]>,
     pub version: u32,
     pub code: &'a [u8],
@@ -87,18 +93,23 @@ pub fn verified_extent(blob: &[u8]) -> Result<usize> {
     }
     let tree = Tree::parse(blob)?;
     let root = node(&tree, &[])?;
-    let raw = root.prop("rboot,ed25519").ok_or("fit unsigned")?;
-    let sig = Signature::from_slice(raw).map_err(|_| "fit signature")?;
-    let at = raw.as_ptr() as usize - blob.as_ptr() as usize;
-    let mut hash = Sha256::new();
-    hash.update(b"RBOOT-FIT-V1\0");
-    hash.update(&blob[..at]);
-    hash.update([0; 64]);
-    hash.update(&blob[at + 64..]);
-    VerifyingKey::from_bytes(include_bytes!("../../firmware.pub"))
-        .map_err(|_| "fit public key")?
-        .verify_strict(&hash.finalize(), &sig)
-        .map_err(|_| "fit signature")?;
+    #[cfg(feature = "fit-rsa")]
+    rsa::verify(blob, &tree)?;
+    #[cfg(not(feature = "fit-rsa"))]
+    {
+        let raw = root.prop("rboot,ed25519").ok_or("fit unsigned")?;
+        let sig = Signature::from_slice(raw).map_err(|_| "fit signature")?;
+        let at = raw.as_ptr() as usize - blob.as_ptr() as usize;
+        let mut hash = Sha256::new();
+        hash.update(b"RBOOT-FIT-V1\0");
+        hash.update(&blob[..at]);
+        hash.update([0; 64]);
+        hash.update(&blob[at + 64..]);
+        VerifyingKey::from_bytes(include_bytes!("../../firmware.pub"))
+            .map_err(|_| "fit public key")?
+            .verify_strict(&hash.finalize(), &sig)
+            .map_err(|_| "fit signature")?;
+    }
     if root.text("compatible") != Some("rboot,imx8mp-evk-spl") {
         return Err("fit board");
     }
@@ -183,6 +194,8 @@ pub fn parse_verified(blob: &[u8], bank: Region) -> Result<Image<'_>> {
         return Err("dtb ram");
     }
     Ok(Image {
+        #[cfg(feature = "nor-managed")]
+        blob,
         version,
         code,
         dtb,

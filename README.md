@@ -51,6 +51,10 @@ python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 
 NOR 测试镜像包含 data-offset 和 data-position 两种外置数据 FIT。virt 的 NOR 增量更新命令为 `sf update` 和 `mtd pupdate`，用法见[运行时指南](TRUST_RUNTIME.md#nor-增量更新)。
 
+### mkimage 签名和 NOR 升级
+
+[签名和恢复指南](FIT_NOR.md)介绍 RSA-2048/4096 配置签名、SFDP 探测、四字节寻址、双镜像写入和 WDOG1 自动回退。预构建包执行 `python nor_lab.py update` 验证从 SD 更新到 NOR，执行 `python nor_lab.py rollback` 观察未确认时的自动复位与回退。命令使用临时模拟盘。
+
 ### DDR 初始化框架
 
 [DDR 接入与验证](DDR.md)介绍独立的 Rust 前级库、板级寄存器表、PHY 固件装载与训练握手、降频恢复、内存检测及 SPL 镜像搬运。执行 `./profiles.ps1 imx8mp` 后运行 `python test_ddr.py`，可验证主机模拟控制器和 QEMU OCRAM 前级。QEMU 从暂存区搬运并校验二阶段镜像。实板总线、寄存器表和训练固件由具体 BSP 接入。
@@ -70,14 +74,14 @@ python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 
 | 范围 | 文件数 | 有效代码行 |
 |---|---:|---:|
-| 固件 Rust，src 与 bsp | 71 | 14,034 |
+| 固件 Rust，src 与 bsp | 74 | 14,666 |
 | BSP 汇编、链接脚本、DTS 与 Web 页面 | 7 | 260 |
 | Linux 启动与健康检查脚本 | 2 | 50 |
-| 构建、镜像和运行工具 | 25 | 1,256 |
-| 回归脚本和探针 | 36 | 2,987 |
-| **项目代码小计** | **141** | **18,587** |
+| 构建、镜像和运行工具 | 27 | 1,440 |
+| 回归脚本和探针 | 38 | 3,092 |
+| **项目代码小计** | **148** | **19,508** |
 | 随库 libfdt 与 C 适配层 | 17 | 3,079 |
-| **合计** | **158** | **21,666** |
+| **合计** | **165** | **22,587** |
 
 固件 Rust 中 EFI 为 2,310 行，驱动为 2,242 行，文件系统为 1,668 行，内存管理为 624 行，设备模型为 585 行。脚本会输出全部模块的明细。代码行仅反映维护规模，量产进度按下列验收项评估。
 
@@ -88,7 +92,7 @@ python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 | 优先级 | 领域 | 当前证据和主要差距 | 建议验收条件 |
 |---|---|---|---|
 | P0 | 冷启动与 BSP | QEMU 支持 OCRAM 前级自检、多介质 FIT 经模拟器专用 TF-A 启动和直接加载二阶段。冷启动框架通过主机模拟，实板需接入供电、时钟、DDRC 与 PHY 训练 | 接通 Boot ROM、SPL、DDR 固件、TF-A BL31 与 RBoot，生成可烧录镜像。在目标板冷启动、热复位、看门狗复位后均进入 Linux 用户态 |
-| P0 | 板载设备 | virt 验证 PCI SDHCI、NVMe、VirtIO 和 e1000。i.MX8MP 模型验证 UART2 和前级 USDHC1、USDHC3、ECSPI3 读取启动镜像 | 实现板级时钟、复位、pinctrl、供电、USDHC、以太网和 PHY。实测 eMMC 读写、总线模式、链路恢复、DMA 一致性与异常超时 |
+| P0 | 板载设备 | virt 验证 PCI SDHCI、NVMe、VirtIO 和 e1000。i.MX8MP 模型验证 UART2 和前级 USDHC1、USDHC3 启动。ECSPI3 通过 QTest 片选桥验证 NOR 读写和双镜像恢复 | 实现板级时钟、复位、pinctrl、供电、USDHC、以太网和 PHY。实测 eMMC 读写、总线模式、链路恢复、DMA 一致性与异常超时 |
 | P0 | 启动信任链 | 已测 PK、KEK、db、dbx、短证书链、签名 FIT 和防重放。变量与版本记录依赖可改写介质 | 由 SoC 硬件信任根认证前级和主固件，保护变量、版本水位和调试控制台，验证密钥轮换、旧介质快照与恢复入口的策略 |
 | P0 | 升级及断电恢复 | QEMU 验证 HTTP 升级、A/B 回退、看门狗和用户态确认。管理面使用明文 HTTP | 建立设备身份及管理授权。实板在擦除、写入、切换、确认期间分段断电，核对旧槽、可恢复入口和回滚记录 |
 | P0 | 存储可靠性 | FAT32/ext4 已做写后 CRC 和外部文件系统检查。单次写入上限 512 KiB，ext4 要求干净卸载和 4 KiB 块 | 固定出厂分区与文件系统特性。用实际 eMMC 验证缓存刷写、坏介质、写满和断电一致性。关键更新走独立 A/B 槽 |
@@ -109,7 +113,7 @@ python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 python code_stats.py
 ```
 
-基础回归包括格式、Clippy、FDT 单测、DM 和设备检查。完整回归需要 WSL2、Linux 镜像、LLVM、Pillow、Chrome、Playwright、cryptography 和匹配 firmware.pub 的开发签名密钥。Git 保存公钥和 Cargo.lock，私钥、构建缓存、磁盘及发行固件由运行环境单独管理。独立执行 `python test_auth.py` 使用一次性证书。依赖 memchr 2.8.4 和 sha2 0.11.3 在当前 Rust 上有未来兼容性提示，升级工具链前需复查。
+基础回归包括格式、Clippy、FDT 单测、DM 和设备检查。完整回归需要 WSL2（含 dtc、fdtput、mkimage、openssl）、Linux 镜像、LLVM、Pillow、Chrome、Playwright、cryptography 和匹配 firmware.pub 的开发签名密钥。Git 保存公钥和 Cargo.lock，私钥、构建缓存、磁盘及发行固件由运行环境单独管理。独立执行 `python test_auth.py` 使用一次性证书。依赖 memchr 2.8.4 和 sha2 0.11.3 在当前 Rust 上有未来兼容性提示，升级工具链前需复查。
 
 | 主题 | 文档 |
 |---|---|

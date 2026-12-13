@@ -1,4 +1,8 @@
-//! QEMU imx.spi + W25Q64. Single READ stream with CS held across FIFO bursts.
+//! ECSPI3. Stock QEMU lacks CS wiring, so its read-only profile streams
+//! from a single READ. Managed mode requires a working CS boundary.
+#[cfg(feature = "nor-managed")]
+#[path = "ecspi_flash.rs"]
+mod flash;
 use super::media::{Media, Result};
 use core::ptr::{read_volatile, write_volatile};
 pub struct Nor {
@@ -18,24 +22,31 @@ impl Nor {
         };
         dev.write(8, 0);
         dev.write(8, 0x11);
-        // Consume all six ID bytes before starting the continuous READ.
-        let mut id = [0; 4];
-        dev.burst(0x9f000000, &mut id)?;
-        dev.write(8, 0x11 | (23 << 20));
-        dev.write(4, 0);
-        dev.write(8, 0x15 | (23 << 20));
-        dev.receive()?;
-        dev.size = match id[1..] {
-            [0xef, 0x40, 0x17] => {
-                super::say("spi nor w25q64 jedec=ef4017\n");
-                8 << 20
-            }
-            [0xef, 0x40, 0x19] => {
-                super::say("spi nor w25q256 jedec=ef4019\n");
-                32 << 20
-            }
-            _ => return Err("spi jedec"),
-        };
+        #[cfg(feature = "nor-managed")]
+        {
+            dev.probe()?;
+        }
+        #[cfg(not(feature = "nor-managed"))]
+        {
+            // Consume all six ID bytes before starting the continuous READ.
+            let mut id = [0; 4];
+            dev.burst(0x9f000000, &mut id)?;
+            dev.write(8, 0x11 | (23 << 20));
+            dev.write(4, 0);
+            dev.write(8, 0x15 | (23 << 20));
+            dev.receive()?;
+            dev.size = match id[1..] {
+                [0xef, 0x40, 0x17] => {
+                    super::say("spi nor w25q64 jedec=ef4017\n");
+                    8 << 20
+                }
+                [0xef, 0x40, 0x19] => {
+                    super::say("spi nor w25q256 jedec=ef4019\n");
+                    32 << 20
+                }
+                _ => return Err("spi jedec"),
+            };
+        }
         Ok(dev)
     }
     fn write(&self, reg: usize, value: u32) {
@@ -76,12 +87,23 @@ impl Nor {
 }
 impl Media for Nor {
     fn capacity(&self) -> u64 {
-        self.size.min(1 << 24)
+        if cfg!(feature = "nor-managed") {
+            self.size
+        } else {
+            self.size.min(1 << 24)
+        }
     }
     fn sector(&mut self, lba: u32, out: &mut [u8]) -> Result<()> {
         if out.len() != 512 || u64::from(lba) * 512 >= self.capacity() {
             return Err("spi range");
         }
+        #[cfg(feature = "nor-managed")]
+        if self.cursor != Some(lba) {
+            self.finish_read()?;
+            self.begin_read(lba * 512)?;
+            self.cursor = Some(lba);
+        }
+        #[cfg(not(feature = "nor-managed"))]
         if self.cursor.is_none() {
             self.burst(0x03000000 | (lba * 512), &mut [0; 4])?;
             self.cursor = Some(lba)
