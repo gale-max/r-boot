@@ -81,6 +81,17 @@ def build(bits=2048, keydir=None, version=2, next_image=False):
     return stage,disk
 
 
+def prepare_managed(*, qtest=False):
+    # NOR first, so an inserted SD update card cannot bypass the journal.
+    control = OUT/"nor-control.dtb"
+    control.write_bytes((OUT/"rsa2048.dtb").read_bytes())
+    subprocess.run(["wsl","-d","ubuntu-jammy","-e","fdtput","-t","s",control.as_posix(),
+                    "/chosen","u-boot,spl-boot-order","/spi@30840000"],check=True)
+    if qtest:
+        compile_stage(None,control,OUT/"cs.bin","fit-rsa,qtest-cs")
+    compile_stage(None,control,OUT/"nor-spl.bin","fit-rsa,nor-managed")
+
+
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
@@ -93,5 +104,4 @@ if __name__ == "__main__":
         parser.error("the NOR lab uses the RSA2048 control tree")
     build(opt.bits,keydir=opt.keys,version=opt.version)
     if opt.managed:
-        from nor_lab import prepare
-        prepare()
+        prepare_managed()

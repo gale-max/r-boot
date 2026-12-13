@@ -44,7 +44,7 @@ src/memory/heap.rs 通过 Rust GlobalAlloc 为 Box、Vec、String 及文件系�
 
 meminfo 显示动态堆当前与峰值请求字节、Slab 页数、普通页池和 DMA 页池占用。memtest 检查各规格、跨页、释放复用、扩容、64 KiB 对齐、整堆耗尽和回收。任务模型为单核同步执行。大文件按块流入目标 RAM，文件元数据及路径使用动态堆。极端元数据可能使堆耗尽，当前固件在不可恢复的分配失败时停在 panic 控制台。
 
-src/memory/lmb.rs 统一管理加载区的可用范围。FDT 保留记录、no-map 三级表和镜像布局见[磁盘启动说明](DISK_BOOT.md)。固件保留区与命令加载区分离。
+src/memory/lmb.rs 统一管理加载区的可用范围。FDT 保留记录、no-map 三级表和镜像布局见[磁盘启动说明](../boot/DISK_BOOT.md)。固件保留区与命令加载区分离。
 
 ## 分配、缓存与 DMA
 
@@ -60,12 +60,10 @@ src/arch/cache.rs 从 CTR_EL0 获得最小数据缓存行长度。cache flush �
 
 ## 验证
 
-执行 `.\verify.ps1 -Linux`。2026-12-13 在 Windows、QEMU 10.2.0 和 Rust 1.95.0 上通过以下检查。
-
-- 构建、rustfmt、Clippy 零警告，FDT 主机测试 4 项通过。
+- 构建、rustfmt 和 `Clippy -D warnings` 检查通过，FDT 主机测试 4 项通过。
 - 默认 256 MiB、精简 128 MiB、尾段 129 MiB、高地址 ECAM 双 NVMe、修改 DTB 均运行。129 MiB 配置中，0x480fffff 翻译成功，0x48100000 返回 translation fault。
 - mmu 读取 SCTLR_EL1 和硬件翻译结果。实测 M、C、I 均为 1，缓存行 64 字节，串口属性 00、普通内存 ff、DMA 44。分配器测试覆盖连续分配、释放复用、池耗尽和越界请求。HTTP 失败和块设备越界后，两池占用均回到 0。
 - 三种原始裸盘各报告 131072 个扇区。最后一扇区可读，跨末尾请求被拒绝。各盘连续 32 扇区读写 CRC32 与宿主机一致。MDIO 写入、读回并恢复寄存器，PHY ID 为 01410c20。MTD 识别两个 64 MiB bank，擦除单元为 256 KiB。
-- handoff_probe.rs 编译为带 Image 头的独立入口测试，检查 EL1、M/C/I 清零、x0 所指 FDT 和 x1 至 x3 为零，串口输出 RBOOT_HANDOFF_OK。Linux 6.12.115-0-virt 带 initramfs 时输出 RBOOT_USERSPACE_OK，单独 Image 验证至 Linux version。
+- 交接探针编译为带 Image 头的独立入口测试，检查 EL1、M/C/I 清零、x0 所指 FDT 和 x1 至 x3 为零，串口输出 RBOOT_HANDOFF_OK。Linux 6.12.115-0-virt 带 initramfs 时输出 RBOOT_USERSPACE_OK，单独 Image 验证至 Linux version。
 
 当前结果适用于单核 QEMU virt 的直接 DMA 环境。实板缓存一致性、非恒等 DMA 地址、SMMU、SMP 和物理设备停机时序需要平台级验证。

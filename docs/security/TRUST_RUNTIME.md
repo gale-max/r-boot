@@ -1,6 +1,6 @@
 # ARM64 安全启动、EFI 运行时和持久化介质
 
-在项目根目录打开 PowerShell。工具链与基础测试盘准备见 [README](README.md) 和 [平台指南](PLATFORM.md)。
+在项目根目录打开 PowerShell。工具链与基础测试盘准备见 [README](../../README.md) 和 [平台指南](../guides/PLATFORM.md)。
 
 ## 选择配置
 
@@ -28,18 +28,15 @@ python fit_tool.py efi --input target/BOOTAA64.EFI --out target/signed.efi
 python fit_tool.py firmware --input target/rboot-secure.bin --version 4 --out target/secure-fw.itb
 ```
 
-签名 FIT 对签名字段清零后的整棵树计算带域标识的 SHA-256 并验签，核对机型、版本、内核和 ramdisk。安全版拒绝裸启动、外部启动参数、替换的设备树和独立 initrd。PE 镜像使用 RBOOTPE1 尾部签名，LoadImage 也执行检查。安全版 HTTP 固件升级额外检查候选固件的策略标记。A/B 升级版本水位与显式回滚沿用[升级机制](SYSTEM_AB.md)，手工 bootm 验签只检查正版本号。
+签名 FIT 对签名字段清零后的整棵树计算带域标识的 SHA-256 并验签，核对机型、版本、内核和 ramdisk。安全版拒绝裸启动、外部启动参数、替换的设备树和独立 initrd。PE 镜像使用 RBOOTPE1 尾部签名，LoadImage 也执行检查。安全版 HTTP 固件升级额外检查候选固件的策略标记。A/B 升级版本水位与显式回滚沿用[升级机制](../update/SYSTEM_AB.md)，手工 bootm 验签只检查正版本号。
 
 上述 Ed25519 签名样本用于未注册 PK 的 RBoot 安全配置。注册 PK 后，EFI 应用执行标准 Authenticode 和 db/dbx 检查。配置和限制见[UEFI 证书管理](UEFI_IMX.md)。网络升级使用 HTTP，部署时需隔离管理网络。
 
 ## EFI Runtime Services
 
-[运行时实现](src/efi/runtime.rs) 使用固定驻留区和单核串行调用。接口顺序参照 [UEFI Runtime Services](https://uefi.org/specs/UEFI/2.11/08_Services_Runtime_Services.html)。时钟从 PL031 初始化，之后使用计数器，设置只影响本次运行。支持 GetTime、SetTime、GetVariable、GetNextVariableName、SetVariable、QueryVariableInfo、GetNextHighMonotonicCount、ResetSystem、SetVirtualAddressMap 和 ConvertPointer。
+[运行时实现](../../src/efi/runtime.rs) 使用固定驻留区和单核串行调用。接口顺序参照 [UEFI Runtime Services](https://uefi.org/specs/UEFI/2.11/08_Services_Runtime_Services.html)。时钟从 PL031 初始化，之后使用计数器，设置只影响本次运行。支持 GetTime、SetTime、GetVariable、GetNextVariableName、SetVariable、QueryVariableInfo、GetNextHighMonotonicCount、ResetSystem、SetVirtualAddressMap 和 ConvertPointer。
 
 变量有 16 个槽，其中 3 个为只读状态项、4 个用于安全数据库、9 个用于普通变量。每项最多 4096 字节，名称上限 63 个 UTF-16 单元。属性 6 对应易失变量，属性 7 使用专用 CFI 双副本。虚拟地址转换处理 2 MiB 固件运行区和持久化介质。唤醒定时器和 Capsule 仍待扩展。
-
-- `python test_runtime.py` 编译 AArch64 PE 探针，检查枚举、追加、只读保护、容量、退出 Boot Services、映射转换和退出后的读写。
-- `python test_efivar.py` 使用单独的 Alpine 6.12.121-0-virt 内核及匹配的 efivarfs 模块。第一次运行将指定 APK 下载到 target/runtime-linux.apk 并检查 SHA-256。PID 1 加载模块、挂载 sysfs 和 efivarfs，读取 RBootEnforced 的属性与值，写入普通非易失变量并在另一次启动后核对。原有 Linux 回归继续使用 6.12.115-0-virt。
 
 ## 图形菜单与 SPI
 
@@ -63,17 +60,14 @@ bootmenu show 30
 
 磁盘文件系统支持 FAT32 和 ext4。SPI NOR、NAND 提供原始读写、擦除和 MTD 分区管理。
 
-## 回归入口
-
-```powershell
-./verify.ps1 -Linux -Upgrade -System -Browser -Profiles
-```
-
-图形截图检查需要 Pillow，浏览器检查需要 Chrome 和 Playwright，重新签名需要 cryptography 及本地私钥。test_spi_persist.py 使用临时盘跨进程验证数据和坏块标记。test_gui.py 通过 QMP 发送真实键盘事件，校验屏幕选区和 Linux 命令行。Profiles 附加安全版和 EL2 Hub 测试。以上范围为 QEMU 功能回归，UEFI SCT 和物理板验收另行开展。
-
 ## NOR 增量更新
 
-命令参数按十六进制输入。以下示例在 virt 上使用临时 sandbox，先通过 TFTP 将测试文件加载到 RAM。
+命令参数按十六进制输入。以下示例在 virt 上使用临时 sandbox。构建后，在主机上生成 16 KiB 示例文件并启动 QEMU，再通过 TFTP 将文件加载到 RAM。
+
+```powershell
+python -c "from pathlib import Path; Path('target/pattern.bin').write_bytes(bytes(range(256))*64)"
+python run.py
+```
 
 ```text
 sf sandbox
@@ -86,4 +80,4 @@ mtd pupdate cfg 48000000 ff0 200
 
 `sf update` 依次接收源地址、芯片偏移、长度，直接操作裸 NOR。需要分区边界与只读检查时使用 `mtd pupdate 分区名 源地址 分区内偏移 长度`，分区首尾应对齐 4 KiB。命令形式参考 [U-Boot sf](https://docs.u-boot.org/en/latest/usage/cmd/sf.html)。
 
-RBoot 保留首尾扇区内的其他字节。每个 4 KiB 扇区独立比较，仅在需要将位从 0 改为 1 时擦除，按 256 字节页编程，整扇区回读校验后再处理下一扇区。输出 erased、pages、skipped 分别统计擦除扇区数、编程页数、跳过扇区数。更新期间掉电可能使正在处理的扇区不完整。固件升级应写入备用槽，验签并校验后切换。使用 `python test_spi_persist.py` 验证跨扇区写入及重启后的内容。
+RBoot 保留首尾扇区内的其他字节。每个 4 KiB 扇区独立比较，仅在需要将位从 0 改为 1 时擦除，按 256 字节页编程，整扇区回读校验后再处理下一扇区。输出 erased、pages、skipped 分别统计擦除扇区数、编程页数、跳过扇区数。更新期间掉电可能使正在处理的扇区不完整。固件升级应写入备用槽，验签并校验后切换。

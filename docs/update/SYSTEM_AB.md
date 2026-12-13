@@ -72,7 +72,7 @@ python http_upgrade.py boot
 
 系统包将 kernel、ramdisk 和 filesystem 绑定在同一份签名 FIT 的默认配置中。签名算法见 [Recovery 说明](RECOVERY.md)。升级验证后先撤销被覆盖的备用版本记录，再写入根分区及 FIT，读回比对通过后发布待启动记录。写入使用 QEMU writethrough。每次启动再次校验数据，清空上次确认扇区，发布新的启动请求并保存尝试记录。
 
-启动看门狗绑定 PCI 00:05.0 的 i6300ESB，内核展开前启用，两个计时阶段总计约 20 秒 QEMU 虚拟时间。Linux 的 [早期启动脚本](linux/init) 挂载对应的 SquashFS，检查 /etc/rboot-version，再 switch_root。新根中的 [PID 1](linux/health) 可执行 /sbin/healthcheck，成功后写入并同步确认扇区，最后停止启动看门狗。下次进入 RBoot 时按完整扇区核对确认记录。引导阶段同步错误直接换槽，未收到本次确认时复位后换槽。健康确认后的长期运行监控由应用或系统服务负责。
+启动看门狗绑定 PCI 00:05.0 的 i6300ESB，内核展开前启用，两个计时阶段总计约 20 秒 QEMU 虚拟时间。Linux 的 [早期启动脚本](../../linux/init) 挂载对应的 SquashFS，检查 /etc/rboot-version，再 switch_root。新根中的 [PID 1](../../linux/health) 可执行 /sbin/healthcheck，成功后写入并同步确认扇区，最后停止启动看门狗。下次进入 RBoot 时按完整扇区核对确认记录。引导阶段同步错误直接换槽，未收到本次确认时复位后换槽。健康确认后的长期运行监控由应用或系统服务负责。
 
 ## 制作与验证
 
@@ -81,13 +81,7 @@ python http_upgrade.py boot
 ```powershell
 python system_image.py 1
 python system_image.py 2
-python system_image.py 3 --hang
 python system_image.py 4 --kernel target/Image --initrd target/custom.cpio.gz --rootfs target/custom.sq
 ```
 
 自定义根分区镜像应按 512 字节对齐，容量上限 32 MiB。自定义 initramfs 和 PID 1 需实现上述挂载、确认和看门狗交接协议。客户端检查健康结果时应使用应用自身的就绪条件。示例的确认扇区用于关联启动尝试，可写磁盘的特权进程具有修改能力。硬件防回滚、实板电源故障及独立硬件看门狗需要按目标板验证。
-
-- `python test_system.py` 验证签名、升降级、根分区故障、双槽失效与超时回退。
-- `python test_http_client.py` 验证 HTTP 客户端、写入中断、健康启动后看门狗交接和手动恢复。
-- `python test_system_browser.py` 使用本机 Chrome 和 Playwright 验证上传及按版本回滚。
-- `.\verify.ps1 -Linux -Upgrade -System -Browser` 串行运行原有回归与系统升级测试。-Upgrade 使用开发私钥生成固件样本。-System 复用已有系统包，配合 -RebuildDisks 时重新生成。

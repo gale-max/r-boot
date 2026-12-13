@@ -49,36 +49,20 @@ remove 先停用子设备，再停用父设备，保留绑定用于再次 probe�
 
 ## 文件系统访问
 
-文件系统直接使用 Block 类的已打开设备读取扇区。分区对象约束读请求，文件系统挂载对象持有控制器会话，diskboot 完成文件加载后在 Linux 交接前关闭会话。参见[磁盘启动命令与 LMB](DISK_BOOT.md)。
-
-## 2026-12-13 回归结果
-
-PowerShell 执行 `.\verify.ps1 -Linux`，命令退出码为 0。当前版本的构建与验证见 [升级和恢复手册](RECOVERY.md)。
-
-| 验证项 | 结果 |
-|---|---|
-| release 构建、rustfmt、Clippy -D warnings | 通过 |
-| 主机 FDT 单测 | 4 项通过，覆盖截断、非法 token 与属性、单元宽度、禁用父节点 |
-| 精简机型 | 128 MiB RAM 上限、设备缺失、受保护节点通过 |
-| 多功能 PCI | highmem=on，00:08.0 与 00:08.1 分别读回 DISK-0、DISK-1，父设备停用、重新探测和重扫通过 |
-| 修改 DTB | 禁用 Flash、未知 PCI compatible、PL011 第二候选值匹配通过 |
-| 默认机型 | 复位、帮助、md 与 md.b、跨 bank 读取、CFI 擦写、EDID 与 NACK、PHY、DHCP、TFTP、HTTP 通过 |
-| 块传输 | NVMe、SCSI、eMMC 各写入并读回 32 个扇区，CRC32 与宿主数据一致 |
-| Linux 6.12.115-0-virt | 带 initramfs 时收到 RBOOT_USERSPACE_OK，单独 Image 验证至 Linux version 日志 |
-| 磁盘启动 | NVMe 与 SCSI 采用 GPT/ext4，eMMC 采用 MBR/FAT32。三种配置均关闭网络并运行到用户态 |
+文件系统直接使用 Block 类的已打开设备读取扇区。分区对象约束读请求，文件系统挂载对象持有控制器会话，diskboot 完成文件加载后在 Linux 交接前关闭会话。参见[磁盘启动命令与 LMB](../boot/DISK_BOOT.md)。
 
 ## 早期设备和 RAM
 
-SPL 与主程序共享 [设备树遍历](src/fdt.rs) 和 [早期依赖排序](src/dm/early.rs)。主程序将启动内存节点绑定到 Ram 类，启动时立即探测并保护该设备，`ddr info` 读取所绑定的区域。串口、资源清单、前级内存诊断与分段计时见 [SPL 与 DDR](DDR.md)。
+SPL 与主程序共享 [设备树遍历](../../src/fdt.rs) 和 [早期依赖排序](../../src/dm/early.rs)。主程序将启动内存节点绑定到 Ram 类，启动时立即探测并保护该设备，`ddr info` 读取所绑定的区域。串口、资源清单、前级内存诊断与分段计时见 [SPL 与 DDR](DDR.md)。
 
 ### DDR 和早期 DM
 
-SPL 先由 [early::Model](src/dm/early.rs) 发现设备并排序。[RAM 模块](src/dm/ram.rs)按 device_type 识别 memory，解析根节点下的内存区间。早期阶段要求单个有效内存节点。二阶段按 BSP 基地址选择启动内存并绑定到 Class::Ram，供内存管理和诊断命令查询。
+SPL 先由 [early::Model](../../src/dm/early.rs) 发现设备并排序。[RAM 模块](../../src/dm/ram.rs)按 device_type 识别 memory，解析根节点下的内存区间。早期阶段要求单个有效内存节点。二阶段按 BSP 基地址选择启动内存并绑定到 Class::Ram，供内存管理和诊断命令查询。
 
-[RAM 驱动](src/drivers/ram/mod.rs)通过 Controller 和 Memory 接口实现冷启动、已初始化内存检测及失败处理。训练程序可在片上 RAM 独立运行。SPL 仅引入所需的设备发现和控制器模块，主程序再加载完整设备模型、堆和运行时驱动。
+[RAM 驱动](../../src/drivers/ram/mod.rs)通过 Controller 和 Memory 接口实现冷启动、已初始化内存检测及失败处理。训练程序可在片上 RAM 独立运行。SPL 仅引入所需的设备发现和控制器模块，主程序再加载完整设备模型、堆和运行时驱动。
 
 ### SPI 和 MMC
 
-[运行时 SPI](src/drivers/spi/mod.rs)负责命令和分区，芯片操作在 [chip.rs](src/drivers/spi/chip.rs)，总线适配分别位于 [gpio.rs](src/drivers/spi/gpio.rs) 与 [sandbox.rs](src/drivers/spi/sandbox.rs)。SPL 的 [ECSPI](src/drivers/spi/imx_ecspi.rs) 管理 FIFO 和片选，[NOR](src/drivers/spi/nor.rs) 处理 SFDP、寻址、擦写和校验。[MMC](src/drivers/mmc/mod.rs)目录同时容纳运行时 SDHCI 和 SPL 使用的 USDHC。
+[运行时 SPI](../../src/drivers/spi/mod.rs)负责命令和分区，芯片操作在 [chip.rs](../../src/drivers/spi/chip.rs)，总线适配分别位于 [gpio.rs](../../src/drivers/spi/gpio.rs) 与 [sandbox.rs](../../src/drivers/spi/sandbox.rs)。SPL 的 [ECSPI](../../src/drivers/spi/imx_ecspi.rs) 管理 FIFO 和片选，[NOR](../../src/drivers/spi/nor.rs) 处理 SFDP、寻址、擦写和校验。[MMC](../../src/drivers/mmc/mod.rs)目录同时容纳运行时 SDHCI 和 SPL 使用的 USDHC。
 
-[板级入口](bsp/imx8mp_evk/spl/stage.rs)根据早期树选择控制器。[加载器](src/spl/loader.rs)按槽位读取镜像并准备交接。[NOR 启动策略](src/spl/nor_boot.rs)管理试启动次数与冗余记录，串口、升级卡和看门狗由 [BSP](bsp/imx8mp_evk/spl/trial.rs) 提供。
+[板级入口](../../bsp/imx8mp_evk/spl/stage.rs)根据早期树选择控制器。[加载器](../../src/spl/loader.rs)按槽位读取镜像并准备交接。[NOR 启动策略](../../src/spl/nor_boot.rs)管理试启动次数与冗余记录，串口、升级卡和看门狗由 [BSP](../../bsp/imx8mp_evk/spl/trial.rs) 提供。

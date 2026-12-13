@@ -1,23 +1,12 @@
 # UEFI 安全启动与 i.MX 8M Plus EVK
 
-## 运行验证
+## 构建配置
 
-在项目目录执行。主机沿用 Windows Rust、LLVM、Python、QEMU 和 WSL ubuntu-jammy。标准签名测试用 OpenSSL、efitools、sbsigntool，首次执行会在 target/efitools 解包工具。测试使用独立临时介质，开发私钥留在工程外。
-
-```powershell
-./profiles.ps1 all
-python test_auth.py
-python test_efivar.py
-python test_spi_persist.py
-python test_imx.py
-./verify.ps1 -Linux -Upgrade -System -Browser -Profiles
-```
-
-完整回归还需要本项目的开发签名密钥、磁盘工具、浏览器和 Linux 镜像，具体见 [平台指南](PLATFORM.md) 和 [运行时指南](TRUST_RUNTIME.md)。单独执行 test_auth.py 使用临时证书和现场编译的 BOOTAA64.EFI。签名测试不依赖 RBoot 的私钥。
+在工程根目录执行 `./profiles.ps1 all`。构建环境见[平台指南](../guides/PLATFORM.md)，启动策略见[运行时指南](TRUST_RUNTIME.md)。
 
 ## UEFI 密钥和镜像策略
 
-参考 [UEFI 2.11 安全启动](https://uefi.org/specs/UEFI/2.11/32_Secure_Boot_and_Driver_Signing.html)、[变量服务](https://uefi.org/specs/UEFI/2.11/08_Services_Runtime_Services.html) 和 [U-Boot UEFI](https://docs.u-boot.org/en/latest/develop/uefi/uefi.html)。实现入口为 [trust.rs](src/efi/trust.rs)、[runtime.rs](src/efi/runtime.rs) 和 [nv.rs](src/efi/runtime/nv.rs)。
+参考 [UEFI 2.11 安全启动](https://uefi.org/specs/UEFI/2.11/32_Secure_Boot_and_Driver_Signing.html)、[变量服务](https://uefi.org/specs/UEFI/2.11/08_Services_Runtime_Services.html) 和 [U-Boot UEFI](https://docs.u-boot.org/en/latest/develop/uefi/uefi.html)。实现入口为 [trust.rs](../../src/efi/trust.rs)、[runtime.rs](../../src/efi/runtime.rs) 和 [nv.rs](../../src/efi/runtime/nv.rs)。
 
 在隔离环境下对新的第二片 pflash 操作。可用 `python menu_run.py` 测试菜单，管理证书时用下列串口启动命令。先把自己的 .auth 放到 target 下，签名私钥放在 TFTP 服务目录以外。
 
@@ -47,7 +36,7 @@ bootefi 48000000 ${filesize}
 | db | PK 或 KEK | 允许证书和 SHA-256 镜像摘要 |
 | dbx | PK 或 KEK | 吊销优先于允许 |
 
-固件命令和 EFI SetVariable 共用更新检查，支持 EFI_SIGNATURE_LIST、EFI_VARIABLE_AUTHENTICATION_2、PKCS#7 和递增时间戳。设备重启后保留时间戳。测试脚本 [test_auth.py](test_auth.py) 展示证书生成、签名、追加、撤销、重放拒绝、删除 PK 和通过 EFI 应用注册的完整过程。dbx 可用 `secureboot update dbx` 替换，用 `secureboot append dbx` 追加。命令参数均为变量名、地址、长度。
+固件命令和 EFI SetVariable 共用更新检查，支持 EFI_SIGNATURE_LIST、EFI_VARIABLE_AUTHENTICATION_2、PKCS#7 和递增时间戳。设备重启后保留时间戳。dbx 可用 `secureboot update dbx` 替换，用 `secureboot append dbx` 追加。命令参数均为变量名、地址、长度。
 
 启动前检查 PE32+ Authenticode，覆盖入口和子镜像 LoadImage。支持 SHA-256 和 RSA PKCS#1 v1.5，证书范围为直接信任签名证书或由库中证书直接签发的签名证书。当前范围限于短链，完整路径约束、时间戳吊销、其他算法和 UEFI SCT 留作后续验证。标准数据库更新在 ExitBootServices 前进行。普通变量支持运行期持久化。未注册 PK 时默认开发版允许未签名 EFI，secure 配置沿用项目 Ed25519 签名。注册 PK 后改用标准数据库验证 PE。原生 Linux 入口要求签名 FIT，A/B 固件更新继续使用 firmware.pub。
 
@@ -57,10 +46,10 @@ bootefi 48000000 ${filesize}
 
 ## NXP i.MX 8M Plus EVK
 
-[板级源码](bsp/imx8mp_evk/mod.rs) 对应 `./profiles.ps1 imx8mp`。独立入口支持 EL3 测试入口与 EL2 交接，进入 EL1 后共用设备模型、内存管理和命令框架。UART2 基址 0x30890000。QEMU 的第二个串口作为终端。
+[板级源码](../../bsp/imx8mp_evk/mod.rs) 对应 `./profiles.ps1 imx8mp`。独立入口支持 EL3 测试入口与 EL2 交接，进入 EL1 后共用设备模型、内存管理和命令框架。UART2 基址 0x30890000。QEMU 的第二个串口作为终端。
 
 ```powershell
 qemu-system-aarch64 -M imx8mp-evk -m 1G -display none -monitor none -serial null -serial stdio -device loader,file=target/imx8mp.dtb,addr=0x40000000,force-raw=on -device loader,file=target/rboot-imx8mp.bin,addr=0x40200000,force-raw=on,cpu-num=0
 ```
 
-实板定位为二阶段载荷。前级 SPL 或受信固件负责 DDR、引脚复用、UART2 24 MHz 时钟和异常级配置。需预留 0x40000000 起的工作区，放置板级 DTB 与二阶段镜像，进入时关闭地址转换并完成缓存同步。板级监控 DTB 只描述前 256 MiB 和串口。复位依赖平台 PSCI。test_imx.py 验证 QEMU 上的串口、设备树、EL1 MMU、脚本和 ARM64 交接探针。完整 Linux 在 virt 上验证。真实 EVK 上电、Boot ROM 镜像封装、DDR 训练、板载以太网和 eMMC 仍待实板工作。
+实板定位为二阶段载荷。前级 SPL 或受信固件负责 DDR、引脚复用、UART2 24 MHz 时钟和异常级配置。需预留 0x40000000 起的工作区，放置板级 DTB 与二阶段镜像，进入时关闭地址转换并完成缓存同步。板级监控 DTB 只描述前 256 MiB 和串口。复位依赖平台 PSCI。可验证 QEMU 上的串口、设备树、EL1 MMU、脚本和 ARM64 交接探针。完整 Linux 在 virt 上验证。真实 EVK 上电、Boot ROM 镜像封装、DDR 训练、板载以太网和 eMMC 仍待实板工作。

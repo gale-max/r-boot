@@ -2,3 +2,5 @@
 firmware.pub binary
 *.png binary
 src/recovery.html -text whitespace=cr-at-eol
+# git archive and RC source packages omit internal regression fixtures.
+/tests export-ignore

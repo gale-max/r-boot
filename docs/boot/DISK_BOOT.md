@@ -44,7 +44,7 @@ src/fs/partition.rs 校验 GPT 头部及分区项数组的 CRC32。主表读取�
 
 src/fs/mod.rs 定义只读 FileSystem 接口。src/fs/fat.rs 解码 FAT32 BPB、活动 FAT、目录项、8.3 短名和 UTF-16 长名，按簇链读取数据。src/fs/ext.rs 将分区读取接口适配到 [ext4-view 1.0.0](https://docs.rs/ext4-view/1.0.0/ext4_view/)，直接向目标内存填充文件内容。内核镜像无需在堆中保留副本。文件读取结束后关闭块设备会话并释放 DMA 区域。
 
-当前范围为 512 字节逻辑扇区、32 位 LBA 。文件写入由 [src/fs/write.rs](src/fs/write.rs) 在分区范围内暂存和提交，使用方法见[写入手册](MONITOR.md)。GPT 上限为 1024 项，表项为 128、256 或 512 字节。FAT32 使用 512 字节文件系统扇区。串口支持可打印 ASCII 输入。ls、size 和 load 支持常规带空格的文件名，diskboot 的两个路径参数使用无空格路径。磁盘内容应来自可信来源，分区表 CRC 校验用于检测损坏。当前流程加载未压缩 ARM64 Image 和可选 initramfs。
+当前范围为 512 字节逻辑扇区、32 位 LBA 。文件写入由 [src/fs/write.rs](../../src/fs/write.rs) 在分区范围内暂存和提交，使用方法见[写入手册](../guides/MONITOR.md)。GPT 上限为 1024 项，表项为 128、256 或 512 字节。FAT32 使用 512 字节文件系统扇区。串口支持可打印 ASCII 输入。ls、size 和 load 支持常规带空格的文件名，diskboot 的两个路径参数使用无空格路径。磁盘内容应来自可信来源，分区表 CRC 校验用于检测损坏。当前流程加载未压缩 ARM64 Image 和可选 initramfs。
 
 ## 内存选择与设备树
 
@@ -67,10 +67,8 @@ alloc 从高端寻找指定长度与对齐的连续空间，返回值为本次�
 .\build.ps1
 python kernel.py
 python disk_images.py
-python test_disk.py
-.\verify.ps1 -Linux
 ```
 
 kernel.py 校验已记录的 Alpine ARM64 内核摘要。已有未压缩 target/Image 时可以跳过该步骤。disk_images.py 调用 WSL2 的 ubuntu-jammy，使用 sgdisk、sfdisk、mkfs.ext4、e2fsck、mkfs.fat、fsck.fat 和 mtools。mcopy 缺失时脚本通过 apt-get download 将 mtools 解包至 target/tools。生成过程只操作工程 target 下的测试文件，更新同名镜像。两块测试盘各包含一个 96 MiB 分区，起始 LBA 为 2048。
 
-新版测试盘包含 /boot/Image.gz、/boot/linux.itb 和 [extlinux 启动配置](BOOTFLOW.md)，首次从旧版本迁移时执行 `python disk_images.py` 重新生成测试盘。已有两块新版盘时，verify.ps1 -Linux 复用现有测试镜像。更换内核或 init.rs 后使用 `.\verify.ps1 -Linux -RebuildDisks`。单独执行 `python test_disk.py --quick` 验证分区、文件、内存和 CRC，跳过三次内核启动。
+新版测试盘包含 /boot/Image.gz、/boot/linux.itb 和 [extlinux 启动配置](BOOTFLOW.md)，首次从旧版本迁移时执行 `python disk_images.py` 重新生成测试盘。

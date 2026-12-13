@@ -1,5 +1,7 @@
 # r-boot
 
+[文档索引](docs/README.md) · [快速上手](docs/guides/QUICKSTART.md) · [升级与恢复](docs/update/RECOVERY.md)
+
 RBoot 是面向 ARM64 的 Rust 裸机引导程序，采用 U-Boot 风格的设备模型、命令行和启动流程。文件系统范围为 **FAT32 和 ext4**。固件使用 `no_std`，设备树修改通过 libfdt 实现。
 
 **当前定位：QEMU 可运行的引导程序原型，适合功能开发和板级移植。** 在 QEMU virt 上已验证 Linux 用户态启动、GRUB、EFI Stub、网络启动及 A/B 升级回退。NXP i.MX 8M Plus EVK 已在 QEMU 上验证 OCRAM 前级、已有内存自检、二阶段入口和 ARM64 交接探针。首要量产门槛是让真实目标板从冷上电经过受信启动链，用板载 eMMC 启动 Linux 并完成健康确认。
@@ -20,7 +22,7 @@ python run.py
 
 ### 从磁盘进入 Linux
 
-按[磁盘指南](DISK_BOOT.md)准备 WSL2 ubuntu-jammy、磁盘工具及测试内核。已有测试盘时可直接执行最后两行。预期串口输出 `RBOOT_USERSPACE_OK`。
+按[磁盘指南](docs/boot/DISK_BOOT.md)准备 WSL2 ubuntu-jammy、磁盘工具及测试内核。已有测试盘时可直接执行最后两行。预期串口输出 `RBOOT_USERSPACE_OK`。
 
 ```powershell
 python kernel.py
@@ -29,7 +31,7 @@ python disk_run.py nvme gpt-ext4.raw "bootflow scan -lb"
 python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 ```
 
-运行 `python menu_run.py` 后在串口输入 `bootmenu show 30`，用 USB 键盘选择启动项。运行 `python recovery.py` 后打开[本机升级页](http://127.0.0.1:8088/)。升级包、专用介质和签名材料的准备步骤见[固件恢复](RECOVERY.md)及[系统 A/B](SYSTEM_AB.md)。
+运行 `python menu_run.py` 后在串口输入 `bootmenu show 30`，用 USB 键盘选择启动项。运行 `python recovery.py` 后打开[本机升级页](http://127.0.0.1:8088/)。升级包、专用介质和签名材料的准备步骤见[固件恢复](docs/update/RECOVERY.md)及[系统 A/B](docs/update/SYSTEM_AB.md)。
 
 ## 固件与验证范围
 
@@ -43,21 +45,21 @@ python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 | rboot-el2.bin | 992,848 | virt EL2/GICv3，切换至 EL1 后启动 Linux |
 | rboot-imx8mp.bin | 585,776 | i.MX8MP EVK 二阶段，UART2、设备树、MMU、脚本和交接探针 |
 
-默认版和安全版的区别见[运行时指南](TRUST_RUNTIME.md)。注册 PK 后，EFI 镜像使用 Authenticode 与 db/dbx 策略。未注册 PK 时，安全配置保留 RBoot 自定义 Ed25519 路径。原生 Linux FIT 与固件升级使用项目签名格式。实际部署应分别验证这两条信任链。
+默认版和安全版的区别见[运行时指南](docs/security/TRUST_RUNTIME.md)。注册 PK 后，EFI 镜像使用 Authenticode 与 db/dbx 策略。未注册 PK 时，安全配置保留 RBoot 自定义 Ed25519 路径。原生 Linux FIT 与固件升级使用项目签名格式。实际部署应分别验证这两条信任链。
 
 ### SPL 多介质启动
 
-[多介质指南](SPL_MEDIA.md)覆盖 i.MX8MP EVK 的 SD、eMMC Boot0、Boot1 和 SPI NOR。解压预构建包后执行 `python media_spl.py --prebuilt boot1 "boottrace show"`，可将 boot1 换为 sd、boot0 或 nor。QEMU 将 SPL 装入 OCRAM，SPL 按早期设备树指定的顺序从控制器读取签名 FIT，经 TF-A BL31 进入 RBoot。直接从 SD 交接的入口为 `python sd_spl.py --prebuilt "boottrace show"`，详见[SD 启动指南](SD_SPL.md)。
+[多介质指南](docs/boot/SPL_MEDIA.md)覆盖 i.MX8MP EVK 的 SD、eMMC Boot0、Boot1 和 SPI NOR。解压预构建包后执行 `python media_spl.py --prebuilt boot1 "boottrace show"`，可将 boot1 换为 sd、boot0 或 nor。QEMU 将 SPL 装入 OCRAM，SPL 按早期设备树指定的顺序从控制器读取签名 FIT，经 TF-A BL31 进入 RBoot。直接从 SD 交接的入口为 `python sd_spl.py --prebuilt "boottrace show"`，详见[SD 启动指南](docs/boot/SD_SPL.md)。
 
-NOR 测试镜像包含 data-offset 和 data-position 两种外置数据 FIT。virt 的 NOR 增量更新命令为 `sf update` 和 `mtd pupdate`，用法见[运行时指南](TRUST_RUNTIME.md#nor-增量更新)。
+NOR 测试镜像包含 data-offset 和 data-position 两种外置数据 FIT。virt 的 NOR 增量更新命令为 `sf update` 和 `mtd pupdate`，用法见[运行时指南](docs/security/TRUST_RUNTIME.md#nor-增量更新)。
 
 ### mkimage 签名和 NOR 升级
 
-[签名和恢复指南](FIT_NOR.md)介绍 RSA-2048/4096 配置签名、SFDP 探测、四字节寻址、双镜像写入和 WDOG1 自动回退。预构建包执行 `python nor_lab.py update` 验证从 SD 更新到 NOR，执行 `python nor_lab.py rollback` 观察未确认时的自动复位与回退。命令使用临时模拟盘。
+[签名和恢复指南](docs/security/FIT_NOR.md)介绍 RSA-2048/4096 配置签名、SFDP 探测、四字节寻址、双镜像写入和 WDOG1 自动回退。
 
 ### DDR 初始化框架
 
-[DDR 接入与验证](DDR.md)介绍独立的 Rust 前级库、板级寄存器表、PHY 固件装载与训练握手、降频恢复、内存检测及 SPL 镜像搬运。执行 `./profiles.ps1 imx8mp` 后运行 `python test_ddr.py`，可验证主机模拟控制器和 QEMU OCRAM 前级。QEMU 从暂存区搬运并校验二阶段镜像。实板总线、寄存器表和训练固件由具体 BSP 接入。
+[DDR 接入与验证](docs/architecture/DDR.md)介绍独立的 Rust 前级库、板级寄存器表、PHY 固件装载与训练握手、降频恢复、内存检测及 SPL 镜像搬运。QEMU 从暂存区搬运并校验二阶段镜像。实板总线、寄存器表和训练固件由具体 BSP 接入。
 
 ### 查看 SPL 启动记录
 
@@ -66,7 +68,7 @@ NOR 测试镜像包含 data-offset 和 data-position 两种外置数据 FIT。vi
 python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 ```
 
-已包含二进制的发布包可执行 `python spl_run.py --prebuilt "ddr info" "boottrace show"`，使用包内匹配的前级、DTB 和主程序。省略串口命令可以进入交互模式。前级内嵌早期设备树，按依赖顺序发现 RAM、时钟和串口。二阶段通过 OCRAM 记录显示检测范围、搬运校验值和分段耗时。当前 QEMU 运行在预置内存上，训练次数为零。独立故障模拟镜像由 `python test_ddr.py` 构建和运行，覆盖超时与降频。详见 [SPL 和 DDR](DDR.md)。
+已包含二进制的发布包可执行 `python spl_run.py --prebuilt "ddr info" "boottrace show"`，使用包内匹配的前级、DTB 和主程序。省略串口命令可以进入交互模式。前级内嵌早期设备树，按依赖顺序发现 RAM、时钟和串口。二阶段通过 OCRAM 记录显示检测范围、搬运校验值和分段耗时。当前 QEMU 运行在预置内存上，训练次数为零。详见 [SPL 和 DDR](docs/architecture/DDR.md)。
 
 ## 源码导航
 
@@ -78,26 +80,12 @@ python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 | [src/drivers/mmc](src/drivers/mmc) | 卡枚举、分区切换和传输 | [USDHC](src/drivers/mmc/imx_usdhc.rs)、[SDHCI](src/drivers/mmc/sdhci.rs) |
 | [src/spl](src/spl) | 启动流程、FIT 解析、镜像搬运、交接及试启动策略 | [库入口](src/spl/lib.rs)、[镜像加载](src/spl/loader.rs)、[NOR 策略](src/spl/nor_boot.rs) |
 | [bsp/imx8mp_evk/spl](bsp/imx8mp_evk/spl) | 入口汇编、链接布局、控制器选择、板级接线和看门狗 | [板级入口](bsp/imx8mp_evk/spl/stage.rs)、[试启动接口](bsp/imx8mp_evk/spl/trial.rs) |
-| [tests/ram](tests/ram) | 主机测试与 ARM64 故障模拟 | [测试入口](test_ddr.py) |
 
-移植新板时，先在 BSP 中选择启动设备和内存窗口。增加控制器时，将寄存器操作放入对应驱动子目录，设备发现规则集中到 DM，介质选择与升级策略放入 SPL。详细流程见 [DM](DM.md) 和 [DDR](DDR.md)。
+移植新板时，先在 BSP 中选择启动设备和内存窗口。增加控制器时，将寄存器操作放入对应驱动子目录，设备发现规则集中到 DM，介质选择与升级策略放入 SPL。详细流程见 [DM](docs/architecture/DM.md) 和 [DDR](docs/architecture/DDR.md)。
 
-## 代码规模
+## 构建与发布
 
-统计来自 `python code_stats.py`，使用 Git 跟踪文件的工作区内容和 cloc 2.00。代码行扣除空行和注释，同内容文件按路径分别计算。按所在目录分类，vendor/libfdt 包含少量裸机适配代码。测试脚本内嵌的 EFI C 探针随脚本统计。配置、文档、Cargo 外部依赖、密钥和生成物另计。
-
-| 范围 | 文件数 | 有效代码行 |
-|---|---:|---:|
-| 固件 Rust，src 与 bsp | 81 | 14,716 |
-| BSP 汇编、链接脚本、DTS 与 Web 页面 | 7 | 260 |
-| Linux 启动与健康检查脚本 | 2 | 50 |
-| 构建、镜像和运行工具 | 27 | 1,440 |
-| 回归脚本和探针 | 38 | 3,120 |
-| **项目代码小计** | **155** | **19,586** |
-| 随库 libfdt 与 C 适配层 | 17 | 3,079 |
-| **合计** | **172** | **22,665** |
-
-固件 Rust 中 EFI 为 2,310 行，驱动为 3,656 行，文件系统为 1,668 行，内存管理为 624 行，设备模型为 757 行。脚本会输出全部模块的明细。代码行仅反映维护规模，量产进度按下列验收项评估。
+发行版本由 Git 标签标识。源码包使用 `git archive` 从目标提交导出。重新构建固件见[平台配置](docs/guides/PLATFORM.md)，签名和升级见[恢复指南](docs/update/RECOVERY.md)。
 
 ## 距离产品级 U-Boot 的差距
 
@@ -118,25 +106,10 @@ python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 
 对照资料包括上游 [i.MX8MP EVK 构建流程](https://docs.u-boot.org/en/latest/board/nxp/imx8mp_evk.html)、[xPL 与 BL31 交接](https://docs.u-boot.org/en/latest/develop/spl.html)、[Verified Boot](https://docs.u-boot.org/en/latest/usage/fit/verified-boot.html)、[Standard Boot](https://docs.u-boot.org/en/latest/develop/bootstd/overview.html)、[UEFI](https://docs.u-boot.org/en/latest/develop/uefi/uefi.html) 和 [pytest 回归](https://docs.u-boot.org/en/latest/develop/pytest/usage.html)。
 
-## 回归与维护
+## 文档与开发
 
-```powershell
-./verify.ps1
-./verify.ps1 -Linux
-./verify.ps1 -Linux -Upgrade -System -Browser -Profiles
-python code_stats.py
-```
-
-基础回归包括格式、Clippy、FDT 单测、DM 和设备检查。完整回归需要 WSL2（含 dtc、fdtput、mkimage、openssl）、Linux 镜像、LLVM、Pillow、Chrome、Playwright、cryptography 和匹配 firmware.pub 的开发签名密钥。Git 保存公钥和 Cargo.lock，私钥、构建缓存、磁盘及发行固件由运行环境单独管理。独立执行 `python test_auth.py` 使用一次性证书。依赖 memchr 2.8.4 和 sha2 0.11.3 在当前 Rust 上有未来兼容性提示，升级工具链前需复查。
-
-| 主题 | 文档 |
-|---|---|
-| 调试命令、内存布局与驱动 | [运行手册](QUICKSTART.md) · [内存管理](MEMORY.md) · [设备模型](DM.md) |
-| Kconfig、命令、FDT、脚本 | [平台配置](PLATFORM.md) · [串口与文件写入](MONITOR.md) |
-| 启动策略与磁盘 | [Bootflow](BOOTFLOW.md) · [GPT、MBR、FAT32、ext4](DISK_BOOT.md) |
-| EFI、USB、PXE、SPI | [启动服务](BOOT_SERVICES.md) · [运行时](TRUST_RUNTIME.md) · [UEFI 与 i.MX8MP](UEFI_IMX.md) |
-| 升级和健康确认 | [固件恢复](RECOVERY.md) · [Linux 系统 A/B](SYSTEM_AB.md) |
+[文档索引](docs/README.md)按使用、架构、启动、安全和升级分组，所有运行命令以工程根目录为工作目录。
 
 ## 许可证
 
-RBoot 自有代码采用 [MIT 许可证](LICENSE)。第三方组件保留各自的版权和许可声明，包括 [libfdt](vendor/libfdt/BSD-2-Clause)。TF-A 的构建及许可文件见[多介质启动指南](SPL_MEDIA.md)。
+RBoot 自有代码采用 [MIT 许可证](LICENSE)。第三方组件保留各自的版权和许可声明，包括 [libfdt](vendor/libfdt/BSD-2-Clause)。TF-A 的构建及许可文件见[多介质启动指南](docs/boot/SPL_MEDIA.md)。

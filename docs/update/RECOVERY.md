@@ -41,7 +41,7 @@ QEMU 直接用 -bios 启动出厂镜像。每次复位，出厂代码先检查�
 开发公钥 firmware.pub 编入出厂镜像。发行包只含公钥。签名工具依赖 Python cryptography 40 或更新版本。首次建立独立信任根时，在工程副本中执行以下命令。keygen 创建新的私钥并替换副本的 firmware.pub，需要配套重新构建出厂镜像及升级包。
 
 ```powershell
-$env:RBOOT_SIGN_KEY = 'D:\workspace\codex-workspace\rboot-local-keys\product-test.pem'
+$env:RBOOT_SIGN_KEY = 'D:\keys\product-test.pem'
 python fit_tool.py keygen
 .\build.ps1
 python fit_tool.py firmware --version 4
@@ -73,9 +73,3 @@ bootmenu 1
 ```
 
 bootcmd 默认空，支持 bootflow、diskboot、bootm、booti、bootefi 和 run 脚本项。boot 顺序尝试，bootmenu 按编号显示，bootmenu 1 立即尝试第一项。bootdelay 取十进制秒数，-1 关闭自动启动，0 立即尝试，最大 60，倒计时按键取消。setenv 后仅给键名可删除该键。环境序列化容量 2036 字节。完成后可用 `Remove-Item Env:RBOOT_FLASH` 取消当前 PowerShell 的路径设置。
-
-## 复测
-
-- `python test_upgrade.py` 使用随包的三个签名样本和临时 Flash，验证升级、故障回退、受保护区域及环境冗余。
-- `python test_browser.py` 使用 Python Playwright 与本机 Chrome，路径可用 CHROME 环境变量指定，生成 target/recovery.png。
-- `.\verify.ps1 -Linux -RebuildDisks -Upgrade` 按 [磁盘说明](DISK_BOOT.md) 准备内核，运行驱动、内存、网络、磁盘和升级测试。-Upgrade 会用与公钥匹配的私钥重新生成三个样本。

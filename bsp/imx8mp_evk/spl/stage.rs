@@ -8,8 +8,9 @@ use core::{
 use ddr::{Memory, Plan, Region, Source};
 core::arch::global_asm!(include_str!("entry.S"));
 #[cfg(ddr_sim)]
-#[path = "../../../tests/ram/ddr_sim.rs"]
-mod sim;
+mod sim {
+    include!(env!("DDR_SIM_SOURCE"));
+}
 struct Ram;
 impl Memory for Ram {
     fn load(&mut self, a: u64) -> u64 {

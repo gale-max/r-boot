@@ -1,10 +1,10 @@
 # 串口命令、设备树与文件写入
 
-在 PowerShell 执行 `python disk_run.py nvme gpt-ext4.raw`。默认使用 QEMU 快照，示例改动随虚拟机退出而丢弃。需要持久化时，先复制磁盘，独占打开副本，按照 test_write.py 使用 cache=writethrough 替换 snapshot=on。
+在 PowerShell 执行 `python disk_run.py nvme gpt-ext4.raw`。默认使用 QEMU 快照，示例改动随虚拟机退出而丢弃。需要持久化时，先复制磁盘，独占打开副本，使用 cache=writethrough 替换 snapshot=on。
 
 ## 命令与脚本
 
-[src/shell.rs](src/shell.rs) 集中注册命令名、别名、帮助、子命令候选和枚举。[Monitor](src/main.rs) 使用同一个分派入口执行串口命令、脚本和启动项。输入 help 或 help 命令名。按 Tab 补全命令或已注册的第一级参数。上下键切换最近 16 条（可配置）记录并恢复草稿，history 查看，history clear 清空。退格删除末字符，Ctrl+U 清行，Ctrl+C 取消输入。
+[src/shell.rs](../../src/shell.rs) 集中注册命令名、别名、帮助、子命令候选和枚举。[Monitor](../../src/main.rs) 使用同一个分派入口执行串口命令、脚本和启动项。输入 help 或 help 命令名。按 Tab 补全命令或已注册的第一级参数。上下键切换最近 16 条（可配置）记录并恢复草稿，history 查看，history clear 清空。退格删除末字符，Ctrl+U 清行，Ctrl+C 取消输入。
 
 ```text
 setenv demo 'echo ${label}; fdt header'
@@ -66,8 +66,6 @@ ext4write nvme 0:1 48000000 /boot/copy.bin 80
 
 在 eMMC 测试盘使用 `load mmc 0:1 48000000 /boot/pattern.bin` 后执行 `fatwrite mmc 0:1 48000000 /boot/copy.bin ${filesize}`。save 自动识别格式。目标为已有目录下的绝对路径，支持创建和截短覆盖。单次最多 512 KiB，含元数据最多暂存 1536 个扇区。ext4 要求 4 KiB 块、干净卸载且无需重放日志。写入器采用 starry-fatfs 和 ext4plus 的预发布版本。提交时逐扇区读回校验，遇到介质错误尝试恢复原内容。断电可能留下部分写入，关键系统升级请使用独立的 A/B 流程。
 
-## 构建与回归
+## 构建
 
 build.rs 使用 clang 和 llvm-ar 交叉编译 vendor/libfdt 的 C 源码（来自 libfdt-sys 0.0.3 所带 dtc，许可见 BSD-2-Clause），Rust 负责命令、内存边界、校验和 Linux 交接。runtime.c、string.h 和 stdlib.h 提供裸机适配。
-
-执行 `./verify.ps1 -Linux` 包含 test_shell.py 和 test_write.py。测试使用 WSL ubuntu-jammy 中的 dtc、e2fsck、debugfs、fsck.fat 和 mcopy。前者在临时快照中生成外部树和 Overlay 并验证 Linux 命令行，后者使用 NVMe、SCSI、eMMC、USB 副本核对 CRC、分区外数据、独立文件系统检查和文件导出结果。

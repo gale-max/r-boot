@@ -22,3 +22,14 @@ __pycache__/
 *.obj
 *.zip
 *.log
+
+# Local regression suite and legacy entry points
+/tests/
+/test.py
+/test_*.py
+/verify.ps1
+/code_stats.py
+/nor_lab.py
+/fdt_tests.rs
+/handoff_probe.rs
+/runtime_init.rs

@@ -29,11 +29,11 @@ python disk_run.py mmc mbr-fat32.raw "bootflow scan -l" "bootflow select rescue"
 
 ## 启动方法
 
-每个分区默认按 extlinux、efi 顺序扫描。使用 `setenv bootmeths efi extlinux` 调整顺序，或用 `setenv bootmeths efi` 单独扫描 /EFI/BOOT/BOOTAA64.EFI。重新执行 bootflow scan 后生效。配置解析失败时继续尝试同分区的下一种方法。EFI 应用返回成功后结束自动尝试。详见[平台手册](PLATFORM.md)。
+每个分区默认按 extlinux、efi 顺序扫描。使用 `setenv bootmeths efi extlinux` 调整顺序，或用 `setenv bootmeths efi` 单独扫描 /EFI/BOOT/BOOTAA64.EFI。重新执行 bootflow scan 后生效。配置解析失败时继续尝试同分区的下一种方法。EFI 应用返回成功后结束自动尝试。详见[平台手册](../guides/PLATFORM.md)。
 
 ## 启动参数
 
-[测试配置](bsp/qemu_virt/extlinux.conf) 提供 linux、rescue 和 fit 三项。DEFAULT 指定的项排在第一位，其余保持原顺序。支持 LABEL、MENU LABEL、MENU DEFAULT、LINUX 或 KERNEL、单个 INITRD、APPEND。相对路径从配置所在目录解析，路径上限为分区根。内核可使用裸 ARM64 Image、gzip 或自带 ramdisk 的内联 FIT。设备树沿用 BSP 提供的 QEMU FDT，FDT - 表示保留板级设备树。FDT 或 DEVICETREE 可指定外置 DTB，FDTOVERLAYS 或 DEVICETREE-OVERLAY 按顺序叠加 DTBO，参见[示例](MONITOR.md)。网络 PXE 和串口启动菜单见[启动与存储指南](BOOT_SERVICES.md)。INCLUDE 和图形菜单留待扩展。PROMPT 和 TIMEOUT 可解析，自动启动倒计时取 bootdelay。
+[测试配置](../../bsp/qemu_virt/extlinux.conf) 提供 linux、rescue 和 fit 三项。DEFAULT 指定的项排在第一位，其余保持原顺序。支持 LABEL、MENU LABEL、MENU DEFAULT、LINUX 或 KERNEL、单个 INITRD、APPEND。相对路径从配置所在目录解析，路径上限为分区根。内核可使用裸 ARM64 Image、gzip 或自带 ramdisk 的内联 FIT。设备树沿用 BSP 提供的 QEMU FDT，FDT - 表示保留板级设备树。FDT 或 DEVICETREE 可指定外置 DTB，FDTOVERLAYS 或 DEVICETREE-OVERLAY 按顺序叠加 DTBO，参见[示例](../guides/MONITOR.md)。网络 PXE 和串口启动菜单见[启动与存储指南](BOOT_SERVICES.md)。INCLUDE 和图形菜单留待扩展。PROMPT 和 TIMEOUT 可解析，自动启动倒计时取 bootdelay。
 
 APPEND 支持 ${变量} 单次替换。省略 APPEND 时优先使用全局 APPEND，再使用 bootargs。APPEND - 清空参数。引导器在 FDT 副本的 /chosen 中写入启动参数和 initrd 地址，保留原始设备树。配置文件上限 32 KiB，每个文件最多 32 个标签，每次扫描最多 64 项，展开后参数上限 2047 字节。
 
@@ -68,8 +68,8 @@ saveenv
 reset
 ```
 
-倒计时按键可返回串口。bootflow scan -b 在内核读取、校验或放置失败时继续尝试下一项。内核接管后的健康确认和看门狗回退由[签名系统 A/B 路径](SYSTEM_AB.md)负责。普通 extlinux 配置适用于受信任的开发磁盘，扫描命令不验证配置的发布者身份。测试后执行 `Remove-Item Env:RBOOT_FLASH` 清除本次 PowerShell 的环境设置。
+倒计时按键可返回串口。bootflow scan -b 在内核读取、校验或放置失败时继续尝试下一项。内核接管后的健康确认和看门狗回退由[签名系统 A/B 路径](../update/SYSTEM_AB.md)负责。普通 extlinux 配置适用于受信任的开发磁盘，扫描命令不验证配置的发布者身份。测试后执行 `Remove-Item Env:RBOOT_FLASH` 清除本次 PowerShell 的环境设置。
 
-## 回归
+## 更新磁盘镜像
 
-`python test_bootflow.py` 使用两块测试盘和临时副本。完整 Linux 回归入口为 `.\verify.ps1 -Linux`。从旧版磁盘迁移时，先备份需要保留的数据，再用新版磁盘包或 `.\verify.ps1 -Linux -RebuildDisks` 更新测试盘。
+更换内核前先备份需要保留的数据，再按[磁盘指南](DISK_BOOT.md)运行 `python disk_images.py` 生成新镜像。

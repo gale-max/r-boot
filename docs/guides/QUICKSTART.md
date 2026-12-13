@@ -2,7 +2,7 @@
 
 ## 从磁盘启动 Linux
 
-测试盘路径为 target/gpt-ext4.raw、target/mbr-fat32.raw。进入工程目录后任选一条命令即可验证。仅使用发行包时，先按[磁盘启动说明](DISK_BOOT.md)生成测试盘。
+测试盘路径为 target/gpt-ext4.raw、target/mbr-fat32.raw。进入工程目录后任选一条命令即可验证。仅使用发行包时，先按[磁盘启动说明](../boot/DISK_BOOT.md)生成测试盘。
 
 ```powershell
 python disk_run.py nvme gpt-ext4.raw "diskboot nvme 0:1"
@@ -56,25 +56,11 @@ reset
 
 批量运行示例为 `python run.py pci "nvme read 42000000 1" "md 42000000 10"`。脚本通过本机回环串口逐条等待提示符，完成后关闭该 QEMU 实例。
 
-## 设备模型与回归验证
+## 查看设备模型
 
-[DM 设计、设备命令、扩展方法和验证记录](DM.md) 包含实例编号和板级适配说明。执行 `dm uclass` 可查看块设备序号，默认机型的 `blk:2 read 42000000 1` 与 `nvme:0 read 42000000 1` 指向同一控制器。
+[DM 设计、设备命令、扩展方法和验证记录](../architecture/DM.md) 包含实例编号和板级适配说明。执行 `dm uclass` 可查看块设备序号，默认机型的 `blk:2 read 42000000 1` 与 `nvme:0 read 42000000 1` 指向同一控制器。
 
-准备好 target/Image 后，PowerShell 运行 `.\verify.ps1 -Linux` 可执行构建、格式检查、Clippy、主机 FDT 单测、不同拓扑及 Linux 回归。主机测试使用 Windows GNU Rust 和 GCC 链接器。发行包首次使用时先运行 `python kernel.py` 获取测试内核。完整回归还会执行 test_disk.py，两块测试盘缺失时会调用 WSL2 重建。省略 `-Linux` 运行基础回归。
-
-分项运行命令如下。
-
-```powershell
-python test.py
-python kernel.py
-python test.py --linux
-```
-
-第一条命令验证复位、PCI、PHY、EDID、I²C NACK、DHCP、TFTP、HTTP、三块磁盘、Flash 和地址边界。每种磁盘写入 32 个扇区，再读到独立内存区域，与 Python 生成的 16 KiB 数据计算 CRC32 比较。run.py 为三个 64 MiB 测试盘启用 snapshot，写入在退出时丢弃。盘上 LBA 1 保存各自的测试标记。Flash 使用 QEMU 临时存储，第二组可擦写，第一组保留给固件。
-
-第二条命令从 [Alpine 3.22 ARM64 netboot](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/netboot/) 获取 vmlinuz-virt，核对本次测试记录的 SHA-256 并提取 Image。上游更新后可自行提供 target/Image，跳过提取步骤。本机已有这两个文件。发行包省略 Linux 镜像和工具链缓存。
-
-第三条命令额外编译 init.rs，生成 newc 格式 initramfs。测试用回环 HTTP 服务将 34,734,080 字节的内核传到 0x42000000，TFTP 将 initrd 传到 0x48000000，再执行 `booti 42000000 48000000:650`。脚本按实际 initrd 长度生成末尾参数。本次 Linux 6.12.115-0-virt 执行 /init 并打印 RBOOT_USERSPACE_OK。该 PID 1 只验证用户态入口，打印后等待信号。
+运行 `python kernel.py` 获取 Alpine ARM64 内核。已有匹配的 target/Image 时可直接使用。磁盘启动镜像的制作步骤见[磁盘启动](../boot/DISK_BOOT.md)。
 
 ## 软件结构
 
@@ -85,7 +71,7 @@ python test.py --linux
 | src/main.rs | 串口解析、RAM 范围检查、md、crc32 |
 | src/fdt.rs、src/dm/、src/drivers/pci.rs | 设备树解析、绑定、探测、PCI ECAM 和 BAR 分配、VirtIO 发现 |
 | src/arch/、src/memory/ | ARM64 页表、缓存维护、LMB、动态堆、Slab 和 DMA 分配 |
-| src/drivers/block.rs、nvme.rs、scsi.rs、virtio_scsi.rs、mmc.rs、sdhci.rs | 统一扇区传输接口，NVMe 队列、VirtIO-SCSI READ/WRITE(10)、SDHCI eMMC PIO |
+| src/drivers/block.rs、nvme.rs、scsi.rs、virtio_scsi.rs、mmc/mod.rs、mmc/sdhci.rs | 统一扇区传输接口，NVMe 队列、VirtIO-SCSI READ/WRITE(10)、SDHCI eMMC PIO |
 | src/drivers/mtd.rs、cfi.rs、i2c.rs | CFI 并行 NOR、Radeon DDC 引脚模拟 I²C 时序 |
 | src/drivers/eth.rs、mdio.rs、phy.rs、src/net.rs | e1000 DMA 描述符、MDIO、smoltcp、DHCP、TFTP 和 HTTP |
 | src/fs/ | 分区、FAT32、ext4、extlinux 配置及启动项扫描 |

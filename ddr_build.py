@@ -9,7 +9,7 @@ BOARD = Path("bsp/imx8mp_evk/spl")
 TARGET = "aarch64-unknown-none-softfloat"
 
 
-def build(sim=False):
+def build(sim=None):
     OUT.mkdir(parents=True, exist_ok=True)
     rust = ["rustc", "--edition=2021", "--target", TARGET, "-Dwarnings",
             "-Copt-level=s", "-Cpanic=abort", "-Crelocation-model=static",
@@ -27,11 +27,13 @@ def build(sim=False):
     manifest = OUT / "manifest.rs"
     manifest.write_text(f"const SIZE: usize = {len(payload)};\n"
                         f"const CRC: u32 = {zlib.crc32(payload)};\n")
+    env = dict(os.environ, SPL_DTB=str((OUT/"early.dtb").resolve()), SPL_MANIFEST=str(manifest.resolve()))
     if sim:
+        env["DDR_SIM_SOURCE"] = str(sim.resolve(strict=True))
         rust += ["--cfg", "ddr_sim"]
     subprocess.run(rust + [BOARD / "stage.rs", "--extern", f"ddr={lib}",
                            f"-Clink-arg=-T{BOARD}/stage.ld", "-o", elf], check=True,
-                   env=dict(os.environ, SPL_DTB=str((OUT/"early.dtb").resolve()), SPL_MANIFEST=str(manifest.resolve())))
+                   env=env)
     subprocess.run(["llvm-objcopy", "-O", "binary", elf, image], check=True)
     if not 0 < image.stat().st_size <= 0x26000:
         raise ValueError("invalid ocram image size")
