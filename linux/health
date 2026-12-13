@@ -1,0 +1,28 @@
+#!/bin/busybox sh
+set -eu
+bb=/bin/busybox
+[ "$($bb cat /etc/rboot-version)" = "$2" ]
+echo "rboot rootfs ready slot=$1 version=$2 attempt=$3"
+if [ -e /etc/hang ]; then
+    echo "rboot health stalled"
+    while :; do $bb sleep 1; done
+fi
+# Deployments may gate confirmation on an application-specific readiness probe.
+if [ -x /sbin/healthcheck ]; then /sbin/healthcheck; fi
+wd=/sys/bus/pci/devices/0000:00:05.0
+[ "$($bb cat $wd/device)" = 0x25ab ]
+[ "$($bb cat $wd/vendor)" = 0x8086 ]
+record=$($bb dd if=/dev/vda bs=512 skip=1 count=1 2>/dev/null | $bb head -n1)
+[ "$record" = "RBOOT $1 $2 $3" ]
+$bb dd if=/dev/vda of=/dev/vda bs=512 skip=1 seek=2 count=1 conv=notrunc 2>/dev/null
+$bb sync
+$bb dd if=/dev/zero of=$wd/config bs=1 seek=104 count=1 conv=notrunc 2>/dev/null
+echo "RBOOT_SYSTEM_OK slot=$1 version=$2"
+echo "type reboot to return to recovery"
+while :; do
+    if read -r cmd; then
+        if [ "$cmd" = reboot ]; then $bb reboot -f; fi
+    else
+        $bb sleep 1
+    fi
+done

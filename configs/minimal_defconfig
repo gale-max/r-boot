@@ -1,0 +1,5 @@
+# CONFIG_USB is not set
+# CONFIG_EFI_LOADER is not set
+# CONFIG_HUSH_PARSER is not set
+# CONFIG_CMDLINE_EDITING is not set
+CONFIG_HISTORY_SIZE=4

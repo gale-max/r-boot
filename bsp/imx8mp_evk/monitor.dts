@@ -1,0 +1,9 @@
+/dts-v1/;
+/ {
+    compatible = "fsl,imx8mp-evk", "fsl,imx8mp";
+    #address-cells = <2>;
+    #size-cells = <2>;
+    chosen { stdout-path = "/serial@30890000:115200n8"; };
+    memory@40000000 { device_type = "memory"; reg = <0 0x40000000 0 0x10000000>; };
+    serial@30890000 { compatible = "fsl,imx8mp-uart", "fsl,imx6q-uart"; reg = <0 0x30890000 0 0x10000>; };
+};

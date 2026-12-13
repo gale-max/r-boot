@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RBoot 版本管理</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef1ed;color:#152d2a;font:15px/1.65 "Microsoft YaHei",sans-serif}header{background:#132e2a;color:#fff}header div,main{max-width:960px;margin:auto;padding:0 26px}header div{height:68px;display:flex;align-items:center;gap:14px}b,small,code{font-family:Consolas,monospace}header b{font-size:25px;letter-spacing:-1px}header i{width:22px;height:24px;background:repeating-linear-gradient(0deg,#bbf17a 0 5px,transparent 5px 9px);transform:skew(-16deg)}small{font-size:13px;color:#47625d}header small{margin-left:auto;color:#b7d3ca}h1{font-size:34px;letter-spacing:-1px;margin:40px 0 6px}p{margin:6px 0 20px;color:#526861}h2{font-size:19px;margin:0 0 16px}section{background:white;border:1px solid #cfdbd4;padding:26px;margin:20px 0;border-radius:8px}.slots{display:grid;grid-template-columns:1fr 1fr;gap:14px}.slot{display:flex;align-items:center;gap:18px;background:#f1f4f2;padding:16px;border-left:4px solid #91a7a0}.slot.live{border-color:#098560;background:#e0f5e9}.slot.pending{border-color:#bd790d;background:#fff4db}.slot b{font-size:36px}.slot span{font-size:14px}.slot small{display:block}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}button,.pick{border:1px solid #a5bbb4;border-radius:5px;background:white;color:#11352c;font:inherit;font-weight:600;cursor:pointer;padding:10px 18px}button.primary{background:#006849;border-color:#006849;color:white}button:hover,.pick:hover{filter:brightness(.93)}button:disabled{opacity:.42;cursor:default}#file{overflow-wrap:anywhere;flex:1;min-width:140px}progress{width:100%;height:8px;accent-color:#087456}output{display:block;padding-top:8px;font-size:14px}footer{padding-bottom:28px}#err{color:#ab4016}.right{margin-left:auto}input{max-width:100%}@media(max-width:610px){.slots{grid-template-columns:1fr}section{padding:18px}header div,main{padding:0 16px}header small{font-size:11px}h1{font-size:29px}}
+nav{display:flex;gap:8px;margin:28px 0 0;border-bottom:1px solid #bdcec2}nav button{border:none;border-radius:0;background:transparent;color:#49665c}nav button[aria-pressed=true]{color:#006849;border-bottom:3px solid #006849}h1{margin-top:20px}
+#history{font-size:14px;margin:10px 0;color:#526861}.row button{min-height:46px}#note:empty,#err:empty{display:none}button:disabled{opacity:.58}
+</style>
+<header><div><i></i><b>RBoot</b>版本管理<small>QEMU VIRT / ARM64</small></div></header>
+<main><nav id="tabs"><button id="linux">Linux 系统</button><button id="firmware">引导固件</button></nav><h1 id="heading">升级引导固件</h1><p id="summary"></p>
+<div class="slots"><div id="A" class="slot"></div><div id="B" class="slot"></div></div>
+<p id="history"></p><section><h2>选择升级包</h2><p id="guide">使用本设备信任的密钥签名的 FIT 文件，最大 1 MiB。写入时请保持设备供电。</p>
+<div class="row"><input type="file" id="file" accept=".itb,.fit"><button class="primary" id="install">校验并写入</button></div>
+<progress value="0" max="100" id="progress"></progress><output id="note" aria-live="polite"></output><output id="err" role="alert"></output></section>
+<section><h2>启动管理</h2><p id="hint"></p><div class="row"><button class="primary" id="reset">重启设备</button><button id="confirm">确认当前版本</button><button id="rollback">回退版本</button><button id="cancel">取消待启动版本</button><button id="reload" class="right">刷新状态</button></div></section>
+<footer><small>RBoot Recovery &nbsp; / &nbsp; SHA-256 · Ed25519 &nbsp; / &nbsp; 只读出厂固件保留</small></footer></main>
+<script>
+const $=id=>document.getElementById(id);
+let current='@@STATE@@',busy=false;
+let os=current.includes('os=true'),offline=false;
+const fields=()=>Object.fromEntries(current.split(' ').map(v=>v.split('=')));
+function select(system){
+ os=system;$('file').value='';$('progress').value=0;$('note').textContent='';$('err').textContent='';draw()
+}
+$('linux').onclick=()=>select(true);
+$('firmware').onclick=()=>select(false);
+function draw(){
+ const v=fields();
+ const s=os?{active:v.os_active,running:v.os_active,pending:v.os_pending,A:v.os_A,B:v.os_B,highest:v.os_highest}:v;
+ $('tabs').style.display=v.os==='true'?'flex':'none';
+ $('linux').setAttribute('aria-pressed',os);$('firmware').setAttribute('aria-pressed',!os);
+ $('linux').disabled=$('firmware').disabled=busy||offline;
+ $('heading').textContent=os?'Linux 系统版本':'引导固件版本';
+ $('guide').textContent=os?'选择签名的系统 FIT，最大 48 MiB。内核、启动文件和根文件系统一起写入备用槽。':'选择签名的引导固件 FIT，最大 1 MiB。写入时请保持设备供电。';
+ $('history').textContent=os?'已尝试启动 '+v.os_attempt+' 次 · '+({confirmed:'用户态已确认',failed:'启动失败',none:'等待确认',rollback:'已选择回滚版本'}[v.os_result]||'')+(v.os_failed!=='0'?' · 最近失败版本 '+v.os_failed:''):'';
+ $('confirm').hidden=os;$('cancel').hidden=!os;
+ $('cancel').disabled=busy||s.pending==='-';
+ $('reset').textContent=os?'启动 Linux':'重启设备';
+ $('rollback').textContent=os?(v.os_rollback!=='0'?'回滚到版本 '+v.os_rollback:'无可回滚版本'):'回退版本';
+ const pending=s.pending!=='-',trial=pending&&s.running===s.pending;
+ if(!os&&s.active!=='factory'&&!pending){
+   const other=s.active==='A'?'B':'A';
+   $('rollback').textContent=s[other]==='0'?'回到出厂固件':'回滚到版本 '+s[other];
+ }
+ const label=x=>x==='factory'?'出厂固件':'槽位 '+x;
+ $('summary').textContent='正在运行'+label(s.running)+'，已确认'+label(s.active)+'。新包版本号须大于 '+s.highest+'。';
+ for(let k of ['A','B']){
+  const tag=k===s.pending?(trial?'试运行':'待启动'):k===s.active?'已确认':s[k]==='0'?'空闲':'备用';
+  $(k).className='slot '+(k===s.pending?'pending':k===s.active?'live':'');
+  $(k).innerHTML='<b>'+k+'</b><span>'+tag+(!os&&s.running===k?' · 运行中':'')+'<small>'+(s[k]==='0'?'—':'VERSION '+s[k])+'</small></span>';
+ }
+ $('hint').textContent=trial?'检查运行状态后确认当前版本。未确认就重启会自动回退。':pending?'写入完成，重启后将试运行一次。通过检查后请确认版本。':s.active!==s.running?'请重启以切换到已确认版本。':'升级包会写入非活动槽。首次升级时，出厂固件负责回退。';
+ $('install').disabled=busy||pending||(s.running!=='factory'&&s.active!==s.running)||!$('file').files.length;
+ $('confirm').disabled=busy||!trial;
+ $('rollback').disabled=busy||(!pending&&s.active==='factory');
+ $('reset').disabled=$('reload').disabled=$('file').disabled=busy;
+ if(os){
+   $('summary').textContent=(s.active==='-'?'尚无已确认系统':'已确认 '+s.active+' 槽 · 版本 '+s[s.active])+'。上传版本号须大于 '+s.highest+'。';
+   $('hint').textContent=v.pending!=='-'?'请先完成引导固件的试运行或回退。':pending?'下次启动 '+s.pending+' 槽。用户态健康检查通过后自动确认，超时将复位并回退。':'启动 Linux 后恢复服务会暂停。在 Linux 串口输入 reboot 可返回恢复页。';
+   $('reset').disabled=busy||(!pending&&s.active==='-')||v.pending!=='-';
+   $('rollback').disabled=busy||v.os_rollback==='0';
+ }
+ if(offline)for(const id of ['reset','cancel','rollback','install','file'])$(id).disabled=true;
+}
+async function action(path,body){
+ busy=true;draw();$('err').textContent='';$('note').textContent='正在处理…';
+ try{
+ const text=await new Promise((ok,fail)=>{
+ let x=new XMLHttpRequest();x.open('POST','/'+path);x.setRequestHeader('X-RBoot','recovery');x.timeout=120000;
+ if(body instanceof File)x.upload.onprogress=e=>{if(e.lengthComputable)$('progress').value=e.loaded/e.total*90;if(e.loaded===e.total)$('note').textContent='正在验签、写入和读回校验…'};
+ x.onload=()=>x.status===200?ok(x.responseText):fail(Error(x.responseText));x.onerror=x.ontimeout=()=>fail(Error('连接中断，请刷新状态后再操作'));x.send(body);
+ });
+ current=text;
+ if(path==='reset'){$('note').textContent='设备重启中，正在重新连接…';let connected=false;for(let i=0;i<25;i++){await new Promise(r=>setTimeout(r,1000));try{let r=await fetch('/status',{cache:'no-store',signal:AbortSignal.timeout(2500)});if(r.ok){current=await r.text();connected=true;break}}catch{}}if(!connected)throw Error('重连超时，请刷新确认设备状态')}
+ if(path.endsWith('upgrade')){$('progress').value=100;$('file').value=''}
+ if(path==='os/boot'){offline=true;$('note').textContent='正在启动 Linux。请在串口查看健康检查结果，返回恢复模式后刷新页面。'}
+ else $('note').textContent='操作完成，请查看启动状态。';
+ }catch(e){$('err').textContent=e.message;$('note').textContent=''}finally{busy=false;draw()}
+}
+$('file').onchange=()=>{$('progress').value=0;draw()};
+$('install').onclick=()=>{let f=$('file').files[0];if(f.size>(os?48:1)*1048576||f.size<64){$('err').textContent='文件大小无效';return}action(os?'os/upgrade':'upgrade',f)};
+for(let a of ['reset','rollback','confirm','cancel'])$(a).onclick=()=>{
+ if(!window.confirm('确定要'+$(a).textContent+'吗？'))return;
+ if(!os){
+   const v=fields(),other=v.active==='A'?'B':'A';
+   if(a==='rollback'&&v.active!=='factory'&&v.pending==='-'&&v[other]!=='0')return action('firmware/rollback',v[other]);
+   return action(a);
+ }
+ if(a==='rollback')return action('os/rollback',fields().os_rollback);
+ action(a==='reset'?'os/boot':'os/cancel')
+};
+$('reload').onclick=()=>location.reload();draw();
+</script></html>

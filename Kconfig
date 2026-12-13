@@ -1,0 +1,29 @@
+mainmenu "RBoot ARM64 virt"
+config HUSH_PARSER
+    bool "Hush command lists and flow control"
+    default y
+config CMDLINE_EDITING
+    bool "Serial cursor editing"
+    default y
+config HISTORY_SIZE
+    int "History entries"
+    range 1 32
+    default 16
+config USB
+    bool "PCI xHCI host"
+    default y
+config USB_STORAGE
+    bool "USB mass storage (Bulk Only)"
+    depends on USB
+    default y
+config EFI_LOADER
+    bool "ARM64 EFI application loader"
+    default y
+config BOOTMETH_EFILOADER
+    bool "Discover removable media boot applications"
+    depends on EFI_LOADER
+    default y
+
+config SECURE_BOOT
+    bool "Enforce RBoot signed FIT and EFI images"
+    default n

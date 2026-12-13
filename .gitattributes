@@ -1,0 +1,4 @@
+* text=auto eol=lf
+firmware.pub binary
+*.png binary
+src/recovery.html -text whitespace=cr-at-eol

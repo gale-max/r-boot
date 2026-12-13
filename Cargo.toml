@@ -1,0 +1,27 @@
+[package]
+name="rboot"
+version="0.1.0"
+edition="2021"
+
+[dependencies]
+authenticode = {version="0.7",features=["object"]}
+object = {version="0.41",default-features=false,features=["pe","read_core","unaligned"]}
+sha_new={package="sha2",version="0.11",default-features=false}
+rsa={version="0.9",default-features=false,features=["sha2"]}
+cms={version="0.2",default-features=false}
+der={version="0.7",default-features=false,features=["derive","alloc"]}
+x509-cert={version="0.2",default-features=false}
+
+fatfs = { package="starry-fatfs", version="=0.4.1-preview.2",default-features=false,features=["alloc","lfn","unicode"] }
+ext4plus = {version="=0.1.0-rc.2",default-features=false,features=["sync"]}
+miniz_oxide = {version="0.8",default-features=false}
+sha2 = {version="0.10",default-features=false}
+ed25519-dalek = {version="2.2",default-features=false}
+crc = "3.4"
+ext4-view = { version = "=1.0.0", default-features = false }
+smoltcp={version="0.12",default-features=false,features=["medium-ethernet","proto-ipv4","socket-tcp","socket-udp","socket-dhcpv4"]}
+
+[profile.release]
+panic="abort"
+opt-level="s"
+lto=true

@@ -1,0 +1,23 @@
+#!/bin/busybox sh
+set -eu
+bb=/bin/busybox
+$bb mount -t devtmpfs devtmpfs /dev
+$bb mount -t sysfs sysfs /sys
+$bb mount -t proc proc /proc
+for mod in virtio_mmio virtio_blk squashfs; do
+    $bb insmod /$mod.ko
+done
+while [ ! -b /dev/vda ]; do $bb sleep 1; done
+record=$($bb dd if=/dev/vda bs=512 skip=1 count=1 2>/dev/null | $bb head -n1)
+set -- $record
+[ "$1" = RBOOT ] && [ "$3" = @VERSION@ ] || exit 1
+case "$2" in
+    A) part=/dev/vda1 ;;
+    B) part=/dev/vda2 ;;
+    *) exit 1 ;;
+esac
+$bb mount -t squashfs -o ro "$part" /new
+[ "$($bb cat /new/etc/rboot-version)" = "$3" ]
+echo "rboot switch_root $part version $3"
+for dir in dev proc sys; do $bb mount -o move /$dir /new/$dir; done
+exec $bb switch_root /new /sbin/init "$2" "$3" "$4"
