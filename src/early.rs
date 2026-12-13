@@ -12,6 +12,7 @@ pub enum Kind {
     Regulator,
     Power,
     Syscon,
+    Mmc,
     Other,
 }
 pub fn classify(n: Node) -> Kind {
@@ -31,6 +32,7 @@ pub fn classify(n: Node) -> Kind {
     }
     for s in n.prop("compatible").unwrap_or_default().split(|&v| v == 0) {
         match s {
+            b"fsl,imx8mp-usdhc" => return Kind::Mmc,
             b"fixed-clock" => return Kind::Clock,
             b"syscon" => return Kind::Syscon,
             b"fsl,imx6q-uart" | b"arm,pl011" => return Kind::Serial,

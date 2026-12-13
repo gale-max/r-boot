@@ -1,0 +1,29 @@
+[package]
+name = "rboot-sd-spl"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "ddr"
+path = "../../../src/ddr/mod.rs"
+
+[[bin]]
+name = "rboot-sd-spl"
+path = "stage.rs"
+
+[features]
+default = ["sd"]
+sd = []
+
+[dependencies]
+sha2 = {version="0.10",default-features=false}
+ed25519-dalek = {version="2.2",default-features=false}
+
+[profile.release]
+opt-level="s"
+panic="abort"
+lto=true
+codegen-units=1
+
+[lints.rust]
+unexpected_cfgs = {level="warn",check-cfg=['cfg(ddr_sim)']}

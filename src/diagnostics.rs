@@ -69,7 +69,17 @@ impl Boot {
                 .iter()
                 .enumerate()
             {
-                elapsed(s, r.ticks[i], r.ticks[i + 1], r.hz)
+                if i == 2 && r.slot != 0 {
+                    say!(
+                        "source=sd slot={} version={}",
+                        if r.slot == 1 { "a" } else { "b" },
+                        r.version
+                    );
+                    elapsed("sd load and verify", r.ticks[i], r.media_done, r.hz);
+                    elapsed(s, r.media_done, r.ticks[i + 1], r.hz)
+                } else {
+                    elapsed(s, r.ticks[i], r.ticks[i + 1], r.hz)
+                }
             }
         }
         let hz: u64;

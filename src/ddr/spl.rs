@@ -40,11 +40,11 @@ pub fn layout(
         _ => true,
     };
     if src.bytes != dst.bytes
-        || dst.start % 4 != 0
+        || !dst.start.is_multiple_of(4)
         || overlap(src, dst)
         || [src, dst].iter().any(|&r| {
             r.start < ready.bank.start
-                || r.end().map_or(true, |e| e > limit)
+                || r.end().is_none_or(|e| e > limit)
                 || overlap(r, ready.tested)
                 || reserved.iter().any(|&other| overlap(r, other))
         })
@@ -53,7 +53,7 @@ pub fn layout(
     }
     Ok(())
 }
-fn crc32(data: &[u8], kick: &mut impl FnMut()) -> u32 {
+pub fn crc32(data: &[u8], kick: &mut impl FnMut()) -> u32 {
     let mut crc = !0u32;
     for chunk in data.chunks(4096) {
         kick();

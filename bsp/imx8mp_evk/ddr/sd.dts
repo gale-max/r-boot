@@ -1,0 +1,9 @@
+/include/ "../monitor.dts"
+/ {
+    mmc@30b40000 {
+        bootph-pre-ram;
+        compatible = "fsl,imx8mp-usdhc";
+        reg = <0 0x30b40000 0 0x10000>;
+        bus-width = <1>;
+    };
+};

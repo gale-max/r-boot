@@ -116,13 +116,13 @@ fn valid(p: &Plan) -> bool {
     };
     if s.start < p.bank.start
         || end > limit
-        || s.start % 8 != 0
+        || !s.start.is_multiple_of(8)
         || s.bytes < 16
         || !s.bytes.is_power_of_two()
         || s.bytes > 1024 * 1024
         || p.reserved
             .iter()
-            .any(|r| r.end().map_or(true, |e| s.start < e && r.start < end))
+            .any(|r| r.end().is_none_or(|e| s.start < e && r.start < end))
     {
         return false;
     }

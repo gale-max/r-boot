@@ -42,7 +42,9 @@ def pad(b):
     return b+bytes(-len(b)%4)
 
 
-def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, linux=False):
+def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, linux=False, spl_dtb=None):
+    if spl_dtb is not None and (version is None or compressed or ramdisk is not None or rootfs is not None or linux):
+        raise ValueError("SPL needs version, uncompressed firmware and DTB")
     fw = version is not None
     kind = "firmware" if fw and rootfs is None and not linux else "kernel"
     names, tree = bytearray(), bytearray()
@@ -65,9 +67,10 @@ def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, lin
     def image(name, data, compression):
         begin(name)
         prop("description", name)
-        prop("type", name)
+        prop("type", "flat_dt" if name == "fdt" else name)
         prop("arch", "arm64")
-        prop("os", "u-boot" if kind == "firmware" else "linux")
+        if name != "fdt":
+            prop("os", "u-boot" if kind == "firmware" else "linux")
         prop("compression", compression)
         prop("data", data)
         begin("hash-1")
@@ -77,18 +80,20 @@ def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, lin
         end()
 
     begin("")
-    prop("description", "RBoot virt " + kind)
+    prop("description", "RBoot i.MX8MP SPL" if spl_dtb is not None else "RBoot virt " + kind)
     prop("#address-cells", u32(1))
     prop("timestamp", u32(0))
     if fw:
         if not 0 < version < 2**32:
             raise ValueError("version must be 1..4294967295")
-        prop("compatible", "rboot,qemu-virt-arm64")
+        prop("compatible", "rboot,imx8mp-evk-spl" if spl_dtb is not None else "rboot,qemu-virt-arm64")
         prop("rboot,version", u32(version))
         sigpos = prop("rboot,ed25519", bytes(64))
     begin("images")
     image(kind, gzip.compress(payload, mtime=0) if compressed else payload,
           "gzip" if compressed else "none")
+    if spl_dtb is not None:
+        image("fdt", spl_dtb, "none")
     if ramdisk is not None:
         image("ramdisk", ramdisk, "none")
     if rootfs is not None:
@@ -97,7 +102,9 @@ def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, lin
     begin("configurations")
     prop("default", "conf-1")
     begin("conf-1")
-    prop("description", "QEMU virt")
+    prop("description", "i.MX8MP EVK" if spl_dtb is not None else "QEMU virt")
+    if spl_dtb is not None:
+        prop("fdt", "fdt")
     prop(kind, kind)
     if rootfs is not None:
         prop("filesystem", "filesystem")

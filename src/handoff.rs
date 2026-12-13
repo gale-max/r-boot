@@ -1,6 +1,7 @@
-//! SPL to RBoot record, little endian u64 fields, version 1. Read before MMU enable.
+//! SPL to RBoot record, little endian u64 fields, v1 (RAM) and v2 (SD). Read before MMU enable.
 pub const ADDRESS: usize = 0x946000;
-pub const WORDS: usize = 16;
+pub const WORDS: usize = 19;
+const SD: u64 = u64::from_le_bytes(*b"RBSPL002");
 const MAGIC: u64 = u64::from_le_bytes(*b"RBSPL001");
 #[derive(Clone, Copy, Default)]
 pub struct Report {
@@ -14,6 +15,9 @@ pub struct Report {
     pub crc: u64,
     pub ticks: [u64; 5],
     pub hz: u64,
+    pub slot: u64,
+    pub version: u64,
+    pub media_done: u64,
 }
 fn checksum(words: &[u64]) -> u64 {
     let mut crc = !0u32;
@@ -46,13 +50,29 @@ impl Report {
             0,
             0,
             0,
+            0,
+            0,
+            0,
         ];
         w[10..15].copy_from_slice(&self.ticks);
-        w[15] = checksum(&w[..15]);
+        if self.slot == 0 {
+            w[15] = checksum(&w[..15]);
+        } else {
+            w[0] = SD;
+            w[15] = self.slot;
+            w[16] = self.version;
+            w[17] = self.media_done;
+            w[18] = checksum(&w[..18]);
+        }
         w
     }
     pub fn decode(w: [u64; WORDS]) -> Option<Self> {
-        if w[0] != MAGIC
+        let sd = w[0] == SD;
+        if (sd
+            && (!(1..=2).contains(&w[15])
+                || !(1..=u32::MAX as u64).contains(&w[16])
+                || !(w[12]..=w[13]).contains(&w[17])))
+            || (!sd && w[0] != MAGIC)
             || w[2] == 0
             || w[3] < w[1]
             || w[4] == 0
@@ -65,6 +85,9 @@ impl Report {
             return None;
         }
         let report = Self {
+            slot: if sd { w[15] } else { 0 },
+            version: if sd { w[16] } else { 0 },
+            media_done: if sd { w[17] } else { 0 },
             base: w[1],
             size: w[2],
             scratch: w[3],
@@ -76,6 +99,7 @@ impl Report {
             hz: w[9],
             ticks: w[10..15].try_into().ok()?,
         };
-        (report.encode() == w).then_some(report)
+        let len = if sd { WORDS } else { 16 };
+        (report.encode()[..len] == w[..len]).then_some(report)
     }
 }

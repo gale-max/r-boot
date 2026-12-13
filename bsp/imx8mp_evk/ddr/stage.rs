@@ -65,7 +65,13 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     stop("ddr panic\n")
 }
 const DTB: usize = 0x40000000;
+#[cfg(not(feature = "sd"))]
 include!(env!("SPL_MANIFEST"));
+#[cfg(feature = "sd")]
+#[path = "../../../src/spl/sd.rs"]
+mod sd;
+#[cfg(feature = "sd")]
+mod usdhc;
 const SOURCE: usize = 0x45000000;
 const NEXT: usize = 0x40200000;
 #[no_mangle]
@@ -78,8 +84,17 @@ extern "C" fn stage() -> ! {
     };
     let hz: u64;
     unsafe { asm!("mrs {},cntfrq_el0",out(reg)hz,options(nostack)) }
+    #[cfg(feature = "sd")]
+    let mut mmc = None;
     let mut console = false;
     let boot = boot::Boot::discover(include_bytes!(env!("SPL_DTB")), hz, ticks, |kind, node| {
+        #[cfg(feature = "sd")]
+        if node.depth == 1 && kind == early::Kind::Mmc {
+            let reg = node.reg(0)?;
+            if reg.size >= 0xc4 {
+                mmc = Some(reg.base)
+            }
+        }
         if kind == early::Kind::Serial && node.depth == 1 && node.reg(0)?.contains(0x30890000, 0xb8)
         {
             console = true
@@ -114,11 +129,19 @@ extern "C" fn stage() -> ! {
     let Ok(ready) = ddr::prepared(&plan, &mut Ram, || {}) else {
         stop("ddr probe failed\n")
     };
+    #[cfg(feature = "sd")]
+    let bank = ready.bank;
     let boot = boot.tested(ready, ticks()).expect("ram layout");
     say("ddr probe ok 1m\n");
+    #[cfg(not(feature = "sd"))]
+    let (src, size, crc) = (SOURCE, SIZE, CRC);
+    #[cfg(feature = "sd")]
+    let (src, size, crc, slot, version) = from_card(mmc.expect("sd node"), bank);
+    #[cfg(feature = "sd")]
+    let media_done = ticks();
     let region = |a: usize| Region {
         start: a as u64,
-        bytes: SIZE as u64,
+        bytes: size as u64,
     };
     let protected = [
         Region {
@@ -131,10 +154,10 @@ extern "C" fn stage() -> ! {
         },
     ];
     let image = boot::Payload {
-        source: region(SOURCE),
+        source: region(src),
         destination: region(NEXT),
         protected: &protected,
-        crc: CRC,
+        crc,
     };
     unsafe {
         let blob = core::slice::from_raw_parts(DTB as *const u8, 0x200000);
@@ -145,6 +168,13 @@ extern "C" fn stage() -> ! {
             Err(LoadError::Checksum) => stop("spl crc failed\n"),
             Err(LoadError::Header) => stop("ddr invalid stage\n"),
         };
+        #[cfg(feature = "sd")]
+        let report = handoff::Report {
+            slot,
+            version,
+            media_done,
+            ..report
+        };
         say("spl copied crc ok\n");
         write_volatile(
             handoff::ADDRESS as *mut [u64; handoff::WORDS],
@@ -152,4 +182,58 @@ extern "C" fn stage() -> ! {
         );
         asm!("dsb sy","ic iallu","dsb sy","isb","br x9",in("x9")NEXT,in("x0")DTB,in("x1")handoff::ADDRESS,options(noreturn))
     }
+}
+
+#[cfg(feature = "sd")]
+fn from_card(base: usize, bank: Region) -> (usize, usize, u32, u64, u64) {
+    // The board's minimum bank covers both buffers and the 1 MiB probe.
+    let buf = unsafe { core::slice::from_raw_parts_mut(SOURCE as *mut u8, sd::SLOT_SIZE) };
+    for (i, lba) in sd::SLOTS.iter().enumerate() {
+        let card = match usdhc::Card::open(base) {
+            Ok(c) => c,
+            Err(e) => {
+                say(e);
+                say("\n");
+                continue;
+            }
+        };
+        match sd::read_slot(buf, *lba, bank, |sector, out| card.sector(sector, out)) {
+            Ok(image) => {
+                let dst =
+                    unsafe { core::slice::from_raw_parts_mut(DTB as *mut u8, image.dtb.len()) };
+                dst.copy_from_slice(image.dtb);
+                if dst != image.dtb {
+                    stop("sd dtb copy failed\n")
+                }
+                say(if i == 0 {
+                    "sd slot=a version="
+                } else {
+                    "sd slot=b version="
+                });
+                let mut digits = [0u8; 10];
+                let mut n = image.version;
+                for digit in digits.iter_mut().rev() {
+                    *digit = b'0' + (n % 10) as u8;
+                    n /= 10
+                }
+                say(core::str::from_utf8(&digits)
+                    .unwrap()
+                    .trim_start_matches('0'));
+                say(" verified\n");
+                return (
+                    image.code.as_ptr() as usize,
+                    image.code.len(),
+                    ddr::spl::crc32(image.code, &mut || {}),
+                    i as u64 + 1,
+                    image.version as u64,
+                );
+            }
+            Err(e) => {
+                say(if i == 0 { "sd a: " } else { "sd b: " });
+                say(e);
+                say("\n");
+            }
+        }
+    }
+    stop("sd recovery required\n")
 }
