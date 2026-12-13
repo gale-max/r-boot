@@ -1,4 +1,5 @@
 """Build the pre-DRAM library and the QEMU-only OCRAM stage."""
+from host import LINUX
 from pathlib import Path
 import subprocess
 import os
@@ -22,7 +23,7 @@ def build(sim=None):
     payload = Path("target/rboot-imx8mp.bin").read_bytes()
     if not 28 <= len(payload) <= 0x1000000:
         raise ValueError("invalid rboot payload length")
-    subprocess.run(["wsl", "-d", "ubuntu-jammy", "-e", "dtc", "-I", "dts", "-O", "dtb",
+    subprocess.run(LINUX + ["dtc", "-I", "dts", "-O", "dtb",
                     "-o", "target/ddr/early.dtb", "bsp/imx8mp_evk/monitor.dts"], check=True)
     manifest = OUT / "manifest.rs"
     manifest.write_text(f"const SIZE: usize = {len(payload)};\n"

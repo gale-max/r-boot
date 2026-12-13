@@ -4,11 +4,11 @@ from pathlib import Path
 import subprocess
 import zlib
 
-target = Path(__file__).resolve().parent / "target"
+target = Path(__file__).resolve().parents[1] / "target"
 target.mkdir(exist_ok=True)
 src = target / "vmlinuz"
 if not src.exists():
-    subprocess.run(["curl.exe", "-fSL", "--retry", "2",
+    subprocess.run(["curl", "-fSL", "--retry", "2",
                     "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/netboot/vmlinuz-virt",
                     "-o", str(src)], check=True)
 data = src.read_bytes()

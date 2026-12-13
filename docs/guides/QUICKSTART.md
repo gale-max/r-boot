@@ -4,24 +4,24 @@
 
 测试盘路径为 target/gpt-ext4.raw、target/mbr-fat32.raw。进入工程目录后任选一条命令即可验证。仅使用发行包时，先按[磁盘启动说明](../boot/DISK_BOOT.md)生成测试盘。
 
-```powershell
-python disk_run.py nvme gpt-ext4.raw "diskboot nvme 0:1"
-python disk_run.py scsi gpt-ext4.raw "diskboot scsi 0:1"
-python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
+```sh
+python tools/disk_run.py nvme gpt-ext4.raw "diskboot nvme 0:1"
+python tools/disk_run.py scsi gpt-ext4.raw "diskboot scsi 0:1"
+python tools/disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 ```
 
-三条路径均使用 QEMU -nic none，读取盘上的 /boot/Image 与 /boot/initrd，执行到 RBOOT_USERSPACE_OK。下文的 run.py 使用原有裸盘测试环境，保留驱动与网络验证流程。
+三条路径均使用 QEMU -nic none，读取盘上的 /boot/Image 与 /boot/initrd，执行到 RBOOT_USERSPACE_OK。下文的 tools/run.py 使用原有裸盘测试环境，保留驱动与网络验证流程。
 
 ## 快速运行
 
-本机验证环境为 Windows、Rust 1.95.0、LLVM clang、llvm-ar、llvm-objcopy、Python 3.13 和 QEMU 10.2.0。PowerShell 进入工程目录后执行以下命令。发行包已含 target/rboot.bin，可直接运行最后一条。
+本机验证环境为 Windows、Rust 1.95.0、LLVM clang、llvm-ar、llvm-objcopy、Python 3.13 和 QEMU 10.2.0。终端进入工程目录后执行以下命令。已有 target/rboot.bin 时可直接运行最后一条。
 
-```powershell
+```sh
 python -m pip install kconfiglib==14.1.0
-python configure.py qemu_virt_defconfig
+make qemu_virt_defconfig
 rustup target add aarch64-unknown-none-softfloat
-.\build.ps1
-python run.py
+make
+python tools/run.py
 ```
 
 串口提示符是 `=>`。地址和长度参数使用十六进制，输出中的块数和字节数使用十进制。以下命令可在同一次启动中执行。
@@ -54,13 +54,13 @@ tftp 42000000 rboot.bin
 reset
 ```
 
-批量运行示例为 `python run.py pci "nvme read 42000000 1" "md 42000000 10"`。脚本通过本机回环串口逐条等待提示符，完成后关闭该 QEMU 实例。
+批量运行示例为 `python tools/run.py pci "nvme read 42000000 1" "md 42000000 10"`。脚本通过本机回环串口逐条等待提示符，完成后关闭该 QEMU 实例。
 
 ## 查看设备模型
 
 [DM 设计、设备命令、扩展方法和验证记录](../architecture/DM.md) 包含实例编号和板级适配说明。执行 `dm uclass` 可查看块设备序号，默认机型的 `blk:2 read 42000000 1` 与 `nvme:0 read 42000000 1` 指向同一控制器。
 
-运行 `python kernel.py` 获取 Alpine ARM64 内核。已有匹配的 target/Image 时可直接使用。磁盘启动镜像的制作步骤见[磁盘启动](../boot/DISK_BOOT.md)。
+运行 `python tools/kernel.py` 获取 Alpine ARM64 内核。已有匹配的 target/Image 时可直接使用。磁盘启动镜像的制作步骤见[磁盘启动](../boot/DISK_BOOT.md)。
 
 ## 软件结构
 

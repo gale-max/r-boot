@@ -8,12 +8,15 @@ fn main() {
         ".config",
         "Kconfig",
         "configs/qemu_virt_defconfig",
-        "configure.py",
+        "tools/configure.py",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }
-    let cfg = std::process::Command::new("python")
-        .args(["configure.py", "emit"])
+    println!("cargo:rerun-if-env-changed=PYTHON");
+    let python = env::var_os("PYTHON")
+        .unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
+    let cfg = std::process::Command::new(python)
+        .args(["tools/configure.py", "emit"])
         .output()
         .expect("python and kconfiglib");
     assert!(

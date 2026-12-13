@@ -27,9 +27,13 @@ __pycache__/
 /tests/
 /test.py
 /test_*.py
-/verify.ps1
+/verify.py
+/*.ps1
 /code_stats.py
 /nor_lab.py
+/ddr_sim.rs
+/ddr_tests.rs
+/ddr_platform_tests.rs
 /fdt_tests.rs
 /handoff_probe.rs
 /runtime_init.rs

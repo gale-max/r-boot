@@ -6,11 +6,11 @@
 
 在解压后的发布包根目录执行。环境为 Python 3.13、QEMU 10.2.0。预构建模式直接使用包内镜像，省略串口命令可进入交互模式。
 
-```powershell
-python media_spl.py --prebuilt sd    "boottrace early" "boottrace show"
-python media_spl.py --prebuilt boot0 "boottrace show"
-python media_spl.py --prebuilt boot1 "boottrace show"
-python media_spl.py --prebuilt nor   "boottrace show"
+```sh
+python tools/media_spl.py --prebuilt sd    "boottrace early" "boottrace show"
+python tools/media_spl.py --prebuilt boot0 "boottrace show"
+python tools/media_spl.py --prebuilt boot1 "boottrace show"
+python tools/media_spl.py --prebuilt nor   "boottrace show"
 ```
 
 每条命令独立启动一次。检查串口依次出现 `spl entering bl31`、`BL31: v2.12.0` 和 `RBoot NXP`。随后核对 `handoff=tf-a bl31 to bl33` 以及下表的 source。QEMU loader 只装入 0x00920000 的 SPL，内存由模型提供。读盘、镜像验证、搬运和跳转均由客户机执行。
@@ -48,18 +48,18 @@ python media_spl.py --prebuilt nor   "boottrace show"
 
 `fit_tool.build` 的 SPL 模式接受 external="offset" 或 external="position"。前者以 FIT 树末端向上对齐到 4 字节后为基准，后者以当前副本开头为基准。两者均使用 data-size 指明实际字节数。默认省略 external 时仍生成内嵌数据。
 
-`python media_spl.py nor "boottrace show"` 生成 W25Q64 镜像，A 副本使用 data-offset，B 副本使用 data-position。SPL 先验签，再检查外置数据范围及分区容量，从上次读取的下一个扇区继续读取。外置内容由签名树中的哈希约束，头部和载荷合计上限 2 MiB。测试还覆盖 W25Q256、外置 BL31 损坏、签名有效但位置越界、备用副本接管。本页的默认 SPL 配置只读取启动介质，运行时增量更新使用独立的 virt SPI 后端。
+`python tools/media_spl.py nor "boottrace show"` 生成 W25Q64 镜像，A 副本使用 data-offset，B 副本使用 data-position。SPL 先验签，再检查外置数据范围及分区容量，从上次读取的下一个扇区继续读取。外置内容由签名树中的哈希约束，头部和载荷合计上限 2 MiB。测试还覆盖 W25Q256、外置 BL31 损坏、签名有效但位置越界、备用副本接管。本页的默认 SPL 配置只读取启动介质，运行时增量更新使用独立的 virt SPI 后端。
 
 ## 从源码重建
 
 准备 README 工具链、匹配 firmware.pub 的 RBOOT_SIGN_KEY 和 Python cryptography。WSL2 ubuntu-jammy 需安装 dtc、make 和 aarch64-linux-gnu 交叉编译工具。
 
-```powershell
-./profiles.ps1 imx8mp
-python build_bl31.py
-python media_spl.py nor "boottrace show"
+```sh
+make imx8mp
+python tools/build_bl31.py
+python tools/media_spl.py nor "boottrace show"
 ```
 
-[构建脚本](../../build_bl31.py)校验 TF-A v2.12.0 源码包 SHA-256，在临时目录构建 PRELOADED_BL33_BASE=0 的 BL31。QEMU 缺少 USB 供电握手，脚本仅为该模型跳过 HSIOMIX、USB1_PHY 和 USB2_PHY 的三次上电调用。产物和许可位于 target/ddr。media_spl.py 重建介质时复用已有 bl31.bin，更新 TF-A 后应先显式运行构建脚本。
+[构建脚本](../../tools/build_bl31.py)校验 TF-A v2.12.0 源码包 SHA-256，在临时目录构建 PRELOADED_BL33_BASE=0 的 BL31。QEMU 缺少 USB 供电握手，脚本仅为该模型跳过 HSIOMIX、USB1_PHY 和 USB2_PHY 的三次上电调用。产物和许可位于 target/ddr。tools/media_spl.py 重建介质时复用已有 bl31.bin，更新 TF-A 后应先显式运行构建脚本。
 
 多介质测试验证四条启动路径、ARM64 交接探针、改序、跨介质回退、错误入口与哈希、全部失败时阻止交接，以及快照运行前后文件摘要一致。实板验收需使用对应平台的完整 TF-A、Boot ROM 封装、时钟和引脚配置、DDR PHY 训练及真实上电测试。上述 raw 文件仅用于 QEMU。

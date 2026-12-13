@@ -1,4 +1,5 @@
-"""Build a standard signed configuration with WSL mkimage and embed its control DTB."""
+"""Build a standard signed configuration with mkimage and embed its control DTB."""
+from host import LINUX
 import os
 from pathlib import Path
 import shutil
@@ -6,7 +7,6 @@ import subprocess
 import tempfile
 from sd_spl import BOARD, OUT, compile_stage, write_image
 
-W = ["wsl", "-d", "ubuntu-jammy", "-e"]
 LOCAL = Path("target/fit-tools/usr/bin/mkimage")
 
 
@@ -26,7 +26,7 @@ def build(bits=2048, keydir=None, version=2, next_image=False):
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
         work = Path(tmp).resolve().relative_to(Path.cwd())
         def run(*args):
-            subprocess.run(W + [str(a) for a in args], check=True, stdout=subprocess.DEVNULL,
+            subprocess.run(LINUX + [str(a) for a in args], check=True, stdout=subprocess.DEVNULL,
                            stderr=subprocess.PIPE if args[0]=="openssl" else None)
         run("dtc", "-I", "dts", "-O", "dtb", "-p", "4096", "-o", control.as_posix(),
             (BOARD/"sd.dts").as_posix())
@@ -85,7 +85,7 @@ def prepare_managed(*, qtest=False):
     # NOR first, so an inserted SD update card cannot bypass the journal.
     control = OUT/"nor-control.dtb"
     control.write_bytes((OUT/"rsa2048.dtb").read_bytes())
-    subprocess.run(["wsl","-d","ubuntu-jammy","-e","fdtput","-t","s",control.as_posix(),
+    subprocess.run(LINUX + ["fdtput","-t","s",control.as_posix(),
                     "/chosen","u-boot,spl-boot-order","/spi@30840000"],check=True)
     if qtest:
         compile_stage(None,control,OUT/"cs.bin","fit-rsa,qtest-cs")
@@ -96,7 +96,7 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bits", type=int, default=2048)
-    parser.add_argument("--keys", help="WSL path containing dev.key and dev.crt")
+    parser.add_argument("--keys", help="Linux path containing dev.key and dev.crt")
     parser.add_argument("--managed",action="store_true",help="also build the RSA2048 managed NOR profile")
     parser.add_argument("--version",type=int,default=2)
     opt = parser.parse_args()

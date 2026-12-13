@@ -6,10 +6,10 @@ import subprocess
 import sys
 import time
 
-ROOT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(__file__).resolve().parents[1]
 TARGET = ROOT / "target"
 
-
+sys.path.insert(0, str(ROOT))
 from bsp.qemu_virt.board import command
 
 

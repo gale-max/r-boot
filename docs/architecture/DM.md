@@ -4,7 +4,7 @@
 
 RBoot 参考 [U-Boot Driver Model 设计](https://docs.u-boot.org/en/latest/develop/driver-model/design.html) 的 driver、udevice、uclass 和父设备优先探测规则。实现采用 Rust 枚举、函数指针和固定容量设备表，驱动通过编译期注册，设备实例在启动和显式重扫时生成。
 
-1. build.rs 读取 RBOOT_BSP，默认选择 bsp/qemu_virt。mod.rs 引入 start.S 和板级常量，link.ld 指定 0x40200000 重定位地址。board.py 为 run.py 提供默认硬件配置。早期 PL011 输出后，正式控制台切换到设备树中 /chosen/stdout-path 指向的直属串口，缺省选第一个已绑定串口。
+1. build.rs 读取 RBOOT_BSP，默认选择 bsp/qemu_virt。mod.rs 引入 start.S 和板级常量，link.ld 指定 0x40200000 重定位地址。bsp/qemu_virt/board.py 为 tools/run.py 提供默认硬件配置。早期 PL011 输出后，正式控制台切换到设备树中 /chosen/stdout-path 指向的直属串口，缺省选第一个已绑定串口。
 2. src/fdt.rs 从 BSP 提供的只读 FDT 读取 v17 结构块和字符串表。解析器检查长度、嵌套、属性偏移和节点状态，按父节点的 #address-cells 与 #size-cells 解码 reg。/memory 决定可加载内存上限。Linux 启动时复用解析器定位 /chosen，在副本中加入 initrd 地址。
 3. src/dm/mod.rs 按节点 compatible 列表顺序匹配 src/drivers/mod.rs 的注册项。status 缺省、ok 和 okay 均可用。禁用节点的子树随父节点跳过。根总线和具备空 ranges 的 simple-bus 可容纳子设备。每个 CFI reg 区间绑定为独立 bank。
 4. PCI 和 VirtIO 属于启动时探测的总线。src/drivers/pci.rs 读取 ECAM、bus-range 和 ranges，扫描根总线的设备及多功能位，按设备 ID 或标准类码选择驱动。读取 BAR 掩码后恢复原配置，按大小和对齐从 MEM32 窗口分配地址。VirtIO MMIO 检查传输层签名，设备 ID 8 绑定 SCSI，ID 0 只保留传输节点。未识别的非空端点显示为 unclaimed。

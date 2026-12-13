@@ -1,4 +1,5 @@
 """Create a signed Linux FIT and a real, read-only SquashFS system fixture."""
+from host import LINUX
 import argparse
 import gzip
 import hashlib
@@ -15,7 +16,7 @@ URL = "https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/netboot/init
 def alpine():
     path = TARGET / "virt-init.gz"
     if not path.exists():
-        sp.run(["curl.exe","-fsSL","--retry","2",URL,"-o",str(path)],check=True)
+        sp.run(["curl","-fsSL","--retry","2",URL,"-o",str(path)],check=True)
     raw=path.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=HASH:
         raise ValueError("expected the Alpine 6.12.115-0-virt initramfs")
@@ -62,8 +63,8 @@ def fixture(version,hang):
         (work/"sbin/init").write_bytes((ROOT/"linux/health").read_bytes())
         if hang:
             (work/"etc/hang").touch()
-        sp.run(["wsl.exe","-d","ubuntu-jammy","-e","bash","-ec",
-                'tool=target/tools/local/usr/bin/mksquashfs; if ! test -x "$tool"; then (mkdir -p target/tools; cd target/tools; apt-get download squashfs-tools; dpkg-deb -x squashfs-tools*.deb local); fi; if ldd "$tool" | grep -q "liblzo2.*not found" && ! test -e target/tools/local/lib/x86_64-linux-gnu/liblzo2.so.2; then (cd target/tools; apt-get download liblzo2-2; dpkg-deb -x liblzo2*.deb local); fi; LD_LIBRARY_PATH=target/tools/local/lib/x86_64-linux-gnu "$tool" "$1" "$1.sq" -all-root -all-time 0 -mkfs-time 0 -noappend -processors 2 -no-progress -quiet -no-xattrs -action "mode(0755)@type(f)"',
+        sp.run(LINUX + ["bash","-ec",
+                'tool=$(command -v mksquashfs || echo target/tools/local/usr/bin/mksquashfs); if ! test -x "$tool"; then (mkdir -p target/tools; cd target/tools; apt-get download squashfs-tools; dpkg-deb -x squashfs-tools*.deb local); fi; if ldd "$tool" | grep -q "liblzo2.*not found" && ! test -e target/tools/local/lib/x86_64-linux-gnu/liblzo2.so.2; then (cd target/tools; apt-get download liblzo2-2; dpkg-deb -x liblzo2*.deb local); fi; LD_LIBRARY_PATH=target/tools/local/lib/x86_64-linux-gnu "$tool" "$1" "$1.sq" -all-root -all-time 0 -mkfs-time 0 -noappend -processors 2 -no-progress -quiet -no-xattrs -action "mode(0755)@type(f)"',
                 "sh",work.relative_to(ROOT).as_posix()],cwd=ROOT,check=True)
         sq=Path(str(work)+".sq")
         fs=sq.read_bytes()

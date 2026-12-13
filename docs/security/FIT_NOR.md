@@ -8,16 +8,16 @@
 
 准备 README 中的编译环境。WSL2 ubuntu-jammy 使用 device-tree-compiler、u-boot-tools、openssl 和 TF-A 交叉编译工具。此次互通测试使用 mkimage 2022.01+dfsg-2ubuntu2。脚本首先检查环境变量 MKIMAGE，其次检查工程下 target/fit-tools/usr/bin/mkimage，最后使用 WSL 的 PATH。
 
-```powershell
-./profiles.ps1 imx8mp
-python mkfit.py --bits 2048 --managed
-python mkfit.py --bits 4096
+```sh
+make imx8mp
+python tools/mkfit.py --bits 2048 --managed
+python tools/mkfit.py --bits 4096
 ```
 
-[构建器](../../mkfit.py)写出 ITS，以 `mkimage -f boot.its -k KEYDIR -K control.dtb -r` 签署配置，备用镜像增加 -E 生成外置数据。首次使用会按需构建 QEMU 专用 BL31。默认每次生成临时测试密钥。保持同一信任根时，--keys 指向 WSL 可访问的密钥目录，包含对应位数的 dev.key 和 dev.crt。私钥只供主机签名使用。--version 设定升级版本，备用镜像使用前一版本。例如使用已有密钥构建版本 8 的测试套件：
+[构建器](../../tools/mkfit.py)写出 ITS，以 `mkimage -f boot.its -k KEYDIR -K control.dtb -r` 签署配置，备用镜像增加 -E 生成外置数据。首次使用会按需构建 QEMU 专用 BL31。默认每次生成临时测试密钥。保持同一信任根时，--keys 指向 WSL 可访问的密钥目录，包含对应位数的 dev.key 和 dev.crt。私钥只供主机签名使用。--version 设定升级版本，备用镜像使用前一版本。例如使用已有密钥构建版本 8 的测试套件：
 
-```powershell
-python mkfit.py --bits 2048 --managed --keys /path/to/keys --version 8
+```sh
+python tools/mkfit.py --bits 2048 --managed --keys /path/to/keys --version 8
 ```
 
 输出在 target/ddr。rsa2048.bin 和 rsa4096.bin 为配套 SD 启动前级，.raw 文件包含两份签名 FIT。--managed 额外生成 NOR 优先的 nor-control.dtb 和使用控制器片选的 nor-spl.bin 。工程默认 [SD 和多介质前级](../boot/SPL_MEDIA.md) 沿用 Ed25519。各配置独立编译，RSA 配置只接受其内嵌控制树中的公钥。

@@ -2,16 +2,16 @@
 
 ## 构建配置
 
-在工程根目录执行 `./profiles.ps1 all`。构建环境见[平台指南](../guides/PLATFORM.md)，启动策略见[运行时指南](TRUST_RUNTIME.md)。
+在工程根目录执行 `make profiles`。构建环境见[平台指南](../guides/PLATFORM.md)，启动策略见[运行时指南](TRUST_RUNTIME.md)。
 
 ## UEFI 密钥和镜像策略
 
 参考 [UEFI 2.11 安全启动](https://uefi.org/specs/UEFI/2.11/32_Secure_Boot_and_Driver_Signing.html)、[变量服务](https://uefi.org/specs/UEFI/2.11/08_Services_Runtime_Services.html) 和 [U-Boot UEFI](https://docs.u-boot.org/en/latest/develop/uefi/uefi.html)。实现入口为 [trust.rs](../../src/efi/trust.rs)、[runtime.rs](../../src/efi/runtime.rs) 和 [nv.rs](../../src/efi/runtime/nv.rs)。
 
-在隔离环境下对新的第二片 pflash 操作。可用 `python menu_run.py` 测试菜单，管理证书时用下列串口启动命令。先把自己的 .auth 放到 target 下，签名私钥放在 TFTP 服务目录以外。
+在隔离环境下对新的第二片 pflash 操作。可用 `python tools/menu_run.py` 测试菜单，管理证书时用下列串口启动命令。先把自己的 .auth 放到 target 下，签名私钥放在 TFTP 服务目录以外。
 
-```powershell
-python -c "from run import command,TARGET;from recovery import flash_drive;import subprocess;subprocess.run(command(TARGET)+flash_drive(TARGET/'uefi-vars.raw'))"
+```sh
+python -c "import sys;sys.path.insert(0,'tools');from run import command,TARGET;from recovery import flash_drive;import subprocess;subprocess.run(command(TARGET)+flash_drive(TARGET/'uefi-vars.raw'))"
 ```
 
 首次注册由现场操作者控制。建议先注册 db、dbx、KEK，再注册 PK 并确认用户模式。各命令从文件读取长度。更新签名须使用与安装动作一致的属性，append 使用 APPEND_WRITE。
@@ -42,13 +42,13 @@ bootefi 48000000 ${filesize}
 
 第二片 pflash 的物理地址 0x07f80000 和 0x07fc0000 为两份独立记录，每份占 256 KiB。写入新代、CRC 和数据，经读回校验后发布提交标志。Linux 测试通过 efivarfs 创建 RBootTest，在另一个 QEMU 进程读回属性 7 和值 42。复用旧 flash 前备份并核实最后 512 KiB。空白介质使用 0xff。缺少持久化后端时普通易失变量仍可用。
 
-信任边界包含出厂入口、pflash、板级设备树、管理员控制台和首次注册过程。CRC 用于发现写入损坏。量产需要硬件根、写保护、独立可信变量存储和离线快照防回滚。HTTP 管理面应隔离。自定义签名样本 `target/signed.efi` 配合 secure_run.py 使用。以上 TFTP 示例的 db-signed.efi 需使用 db 对应私钥通过 sbsign 生成，建议另取文件名以保留已有样本。
+信任边界包含出厂入口、pflash、板级设备树、管理员控制台和首次注册过程。CRC 用于发现写入损坏。量产需要硬件根、写保护、独立可信变量存储和离线快照防回滚。HTTP 管理面应隔离。自定义签名样本 `target/signed.efi` 配合 tools/secure_run.py 使用。以上 TFTP 示例的 db-signed.efi 需使用 db 对应私钥通过 sbsign 生成，建议另取文件名以保留已有样本。
 
 ## NXP i.MX 8M Plus EVK
 
-[板级源码](../../bsp/imx8mp_evk/mod.rs) 对应 `./profiles.ps1 imx8mp`。独立入口支持 EL3 测试入口与 EL2 交接，进入 EL1 后共用设备模型、内存管理和命令框架。UART2 基址 0x30890000。QEMU 的第二个串口作为终端。
+[板级源码](../../bsp/imx8mp_evk/mod.rs) 对应 `make imx8mp`。独立入口支持 EL3 测试入口与 EL2 交接，进入 EL1 后共用设备模型、内存管理和命令框架。UART2 基址 0x30890000。QEMU 的第二个串口作为终端。
 
-```powershell
+```sh
 qemu-system-aarch64 -M imx8mp-evk -m 1G -display none -monitor none -serial null -serial stdio -device loader,file=target/imx8mp.dtb,addr=0x40000000,force-raw=on -device loader,file=target/rboot-imx8mp.bin,addr=0x40200000,force-raw=on,cpu-num=0
 ```
 

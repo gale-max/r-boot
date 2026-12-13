@@ -1,10 +1,10 @@
 # ARM64 安全启动、EFI 运行时和持久化介质
 
-在项目根目录打开 PowerShell。工具链与基础测试盘准备见 [README](../../README.md) 和 [平台指南](../guides/PLATFORM.md)。
+在项目根目录打开终端。工具链与基础测试盘准备见 [README](../../README.md) 和 [平台指南](../guides/PLATFORM.md)。
 
 ## 选择配置
 
-`./profiles.ps1 all` 按配置编译五份固件，保留用户的 .config。常规 `./build.ps1` 继续读取本地配置。
+`make profiles` 按配置编译五份固件，保留用户的 .config。常规 `make` 继续读取本地配置。
 
 | target 下的固件 | QEMU 入口 | 用途 |
 |---|---|---|
@@ -18,14 +18,14 @@
 
 ## 验证启动链
 
-安装 QEMU 后执行 `python secure_run.py`。脚本预装包内签名样本，检查 secureboot status，执行已签名的 PE 程序，然后解包 FIT 并等待 Linux PID 1 输出 RBOOT_USERSPACE_OK。验证样本只需编译进 BIOS 的公钥。
+安装 QEMU 后执行 `python tools/secure_run.py`。脚本预装包内签名样本，检查 secureboot status，执行已签名的 PE 程序，然后解包 FIT 并等待 Linux PID 1 输出 RBOOT_USERSPACE_OK。验证样本只需编译进 BIOS 的公钥。
 
 签名工具使用 RBOOT_SIGN_KEY 指向的 Ed25519 私钥，公钥须与 firmware.pub 匹配。重新生成密钥会改变项目公钥，已有签名需按新信任根重新发行。以下命令用于已有匹配私钥的开发环境。
 
-```powershell
-python fit_tool.py signed-linux --input target/Image --initrd target/initrd --version 9 --out target/secure-linux.itb
-python fit_tool.py efi --input target/BOOTAA64.EFI --out target/signed.efi
-python fit_tool.py firmware --input target/rboot-secure.bin --version 4 --out target/secure-fw.itb
+```sh
+python tools/fit_tool.py signed-linux --input target/Image --initrd target/initrd --version 9 --out target/secure-linux.itb
+python tools/fit_tool.py efi --input target/BOOTAA64.EFI --out target/signed.efi
+python tools/fit_tool.py firmware --input target/rboot-secure.bin --version 4 --out target/secure-fw.itb
 ```
 
 签名 FIT 对签名字段清零后的整棵树计算带域标识的 SHA-256 并验签，核对机型、版本、内核和 ramdisk。安全版拒绝裸启动、外部启动参数、替换的设备树和独立 initrd。PE 镜像使用 RBOOTPE1 尾部签名，LoadImage 也执行检查。安全版 HTTP 固件升级额外检查候选固件的策略标记。A/B 升级版本水位与显式回滚沿用[升级机制](../update/SYSTEM_AB.md)，手工 bootm 验签只检查正版本号。
@@ -40,13 +40,13 @@ python fit_tool.py firmware --input target/rboot-secure.bin --version 4 --out ta
 
 ## 图形菜单与 SPI
 
-```powershell
-python disk_images.py
-python spi_image.py nand target/demo-nand.raw
-python menu_run.py --spi target/demo-nand.raw
+```sh
+python tools/disk_images.py
+python tools/spi_image.py nand target/demo-nand.raw
+python tools/menu_run.py --spi target/demo-nand.raw
 ```
 
-已有 gpt-ext4.raw 与 mbr-fat32.raw 时可跳过建盘。spi_image.py 以排他方式创建专用介质，复用时直接运行最后一行。图形窗口显示 ramfb，串口留在终端。直接测试 EL2 可以运行 `python menu_run.py --el2`。
+已有 gpt-ext4.raw 与 mbr-fat32.raw 时可跳过建盘。tools/spi_image.py 以排他方式创建专用介质，复用时直接运行最后一行。图形窗口显示 ramfb，串口留在终端。直接测试 EL2 可以运行 `python tools/menu_run.py --el2`。
 
 ```text
 nand attach 0
@@ -56,7 +56,7 @@ bootmenu show 30
 
 在 800×600 的菜单中用上下键或数字选择，回车启动，Q 或 Esc 取消。USB 输入支持 xHCI 直连或一级 Hub 上的一把 HID Boot 键盘，菜单退出时复位控制器并归还 DMA。串口继续可用。此实现针对引导选择，鼠标、通用 HID 报告和 EFI GOP 为后续范围。
 
-持久化仿真介质使用单独的 virtio-blk 盘，头部为 RBSPI001，驱动核对类型和扇区数。8 MiB NOR 使用 `python spi_image.py nor target/demo-nor.raw` 创建，接入后执行 `sf attach 0`。128 MiB NAND 使用 2 KiB 页、64 字节 OOB 和 128 KiB 擦除块。每页占 5 个扇区，反码保存便于稀疏文件模拟擦除态。sandbox 保持易失。真实 SPI 硬件时序、ECC 和断电一致性需上板验收。
+持久化仿真介质使用单独的 virtio-blk 盘，头部为 RBSPI001，驱动核对类型和扇区数。8 MiB NOR 使用 `python tools/spi_image.py nor target/demo-nor.raw` 创建，接入后执行 `sf attach 0`。128 MiB NAND 使用 2 KiB 页、64 字节 OOB 和 128 KiB 擦除块。每页占 5 个扇区，反码保存便于稀疏文件模拟擦除态。sandbox 保持易失。真实 SPI 硬件时序、ECC 和断电一致性需上板验收。
 
 磁盘文件系统支持 FAT32 和 ext4。SPI NOR、NAND 提供原始读写、擦除和 MTD 分区管理。
 
@@ -64,9 +64,9 @@ bootmenu show 30
 
 命令参数按十六进制输入。以下示例在 virt 上使用临时 sandbox。构建后，在主机上生成 16 KiB 示例文件并启动 QEMU，再通过 TFTP 将文件加载到 RAM。
 
-```powershell
+```sh
 python -c "from pathlib import Path; Path('target/pattern.bin').write_bytes(bytes(range(256))*64)"
-python run.py
+python tools/run.py
 ```
 
 ```text

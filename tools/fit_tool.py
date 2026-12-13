@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 import os
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = ROOT / "firmware.pub"
 KEY = Path(os.environ.get("RBOOT_SIGN_KEY", ROOT.parent / "rboot-local-keys" / "dev-ed25519.pem"))
 DOMAIN = b"RBOOT-FIT-V1\0"

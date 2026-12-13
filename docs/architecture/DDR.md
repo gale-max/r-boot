@@ -6,12 +6,12 @@
 
 在项目根目录运行，沿用 README 的 Rust、LLVM、QEMU 和 WSL2 dtc 环境。
 
-```powershell
-./profiles.ps1 imx8mp
-python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
+```sh
+make imx8mp
+python tools/spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 ```
 
-生成 target/rboot-imx8mp.bin 后执行 `python ddr_build.py` 生成 target/ddr/libddr.rlib、qemu-imx8mp.elf 与 qemu-imx8mp.bin。构建脚本将二阶段长度与 CRC32 写入前级，更新二阶段后需要重建前级。原有五个二阶段构建保持独立。QEMU 前级使用 [EVK 的 SPL 地址配置](https://github.com/u-boot/u-boot/blob/v2025.10/configs/imx8mp_evk_defconfig)，由 QEMU loader 装入。实板启动镜像需要额外的 Boot ROM 封装、板级驱动和后续加载程序。
+生成 target/rboot-imx8mp.bin 后执行 `python tools/ddr_build.py` 生成 target/ddr/libddr.rlib、qemu-imx8mp.elf 与 qemu-imx8mp.bin。构建脚本将二阶段长度与 CRC32 写入前级，更新二阶段后需要重建前级。原有五个二阶段构建保持独立。QEMU 前级使用 [EVK 的 SPL 地址配置](https://github.com/u-boot/u-boot/blob/v2025.10/configs/imx8mp_evk_defconfig)，由 QEMU loader 装入。实板启动镜像需要额外的 Boot ROM 封装、板级驱动和后续加载程序。
 
 | 路径 | 执行内容 | 证据 |
 |---|---|---|

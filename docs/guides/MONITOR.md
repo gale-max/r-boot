@@ -1,6 +1,6 @@
 # 串口命令、设备树与文件写入
 
-在 PowerShell 执行 `python disk_run.py nvme gpt-ext4.raw`。默认使用 QEMU 快照，示例改动随虚拟机退出而丢弃。需要持久化时，先复制磁盘，独占打开副本，使用 cache=writethrough 替换 snapshot=on。
+在终端 执行 `python tools/disk_run.py nvme gpt-ext4.raw`。默认使用 QEMU 快照，示例改动随虚拟机退出而丢弃。需要持久化时，先复制磁盘，独占打开副本，使用 cache=writethrough 替换 snapshot=on。
 
 ## 命令与脚本
 

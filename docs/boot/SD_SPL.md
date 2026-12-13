@@ -6,9 +6,9 @@
 
 解压含预构建固件的发布包，在根目录执行以下命令。需要 Python 和可执行的 qemu-system-aarch64。
 
-```powershell
-python sd_spl.py --prebuilt "boottrace early" "boottrace show" "ddr info"
-python sd_spl.py --prebuilt
+```sh
+python tools/sd_spl.py --prebuilt "boottrace early" "boottrace show" "ddr info"
+python tools/sd_spl.py --prebuilt
 ```
 
 第一行执行串口命令后退出，第二行进入交互模式。预期看到 `sd slot=a version=2 verified`、`spl copied crc ok` 和 RBoot 提示符。运行 `boottrace show` 可分别查看 SD 加载与校验、布局检查、复制和主程序初始化耗时。耗时受模拟器和宿主负载影响。
@@ -17,12 +17,12 @@ python sd_spl.py --prebuilt
 
 沿用 README 的工具链与 WSL2 ubuntu-jammy 的 dtc。SD 版 SPL 使用 [独立 Cargo 清单](../../bsp/imx8mp_evk/spl/Cargo.toml)。签名使用项目已有开发环境及 cryptography，RBOOT_SIGN_KEY 对应的私钥须匹配 firmware.pub。预构建运行只使用打包的二进制文件。
 
-```powershell
-./profiles.ps1 imx8mp
-python sd_spl.py "boottrace show"
+```sh
+make imx8mp
+python tools/sd_spl.py "boottrace show"
 ```
 
-构建输出在 target/ddr 中。sd-spl.bin 为前级，sd.dtb 来自 [SD 设备树](../../bsp/imx8mp_evk/spl/sd.dts)，spl-sd.raw 为 8 MiB 测试卡。构建会更新该镜像，QEMU 运行采用临时快照。常规预加载入口 `python spl_run.py` 独立保留。
+构建输出在 target/ddr 中。sd-spl.bin 为前级，sd.dtb 来自 [SD 设备树](../../bsp/imx8mp_evk/spl/sd.dts)，spl-sd.raw 为 8 MiB 测试卡。构建会更新该镜像，QEMU 运行采用临时快照。常规预加载入口 `python tools/spl_run.py` 独立保留。
 
 ## 介质和校验
 

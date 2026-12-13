@@ -1,4 +1,5 @@
 """Build TF-A v2.12.0 for the QEMU i.MX8MP model only."""
+from host import LINUX
 from pathlib import Path
 from hashlib import sha256
 import tarfile
@@ -54,7 +55,7 @@ def build():
             text = text.replace(call, "/* QEMU has no GPC USB handshake. */")
         gpc.write_bytes(text.encode())
         # Force consumption of the SPL parameters instead of a default BL33 PC.
-        subprocess.run(["wsl", "-d", "ubuntu-jammy", "-e", "make", "-C", tree.resolve().relative_to(Path.cwd()).as_posix(),
+        subprocess.run(LINUX + ["make", "-C", tree.resolve().relative_to(Path.cwd()).as_posix(),
                         "-j8", "PLAT=imx8mp", "CROSS_COMPILE=aarch64-linux-gnu-",
                         "BUILD_STRING=qemu-rboot", "PRELOADED_BL33_BASE=0", "bl31"],
                        stdout=subprocess.DEVNULL, check=True)

@@ -2,17 +2,17 @@
 
 ## 直接运行
 
-本机工程的 target 下已有两块 128 MiB 测试盘。PowerShell 进入工程目录执行以下命令。脚本通过 -bios 启动 RBoot，只挂一块盘，使用 QEMU 的 -nic none 和临时写快照。
+本机工程的 target 下已有两块 128 MiB 测试盘。终端进入工程目录执行以下命令。脚本通过 -bios 启动 RBoot，只挂一块盘，使用 QEMU 的 -nic none 和临时写快照。
 
-```powershell
-python disk_run.py nvme gpt-ext4.raw "diskboot nvme 0:1"
-python disk_run.py scsi gpt-ext4.raw "diskboot scsi 0:1"
-python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
+```sh
+python tools/disk_run.py nvme gpt-ext4.raw "diskboot nvme 0:1"
+python tools/disk_run.py scsi gpt-ext4.raw "diskboot scsi 0:1"
+python tools/disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 ```
 
 前两条命令分别通过 NVMe 和 VirtIO-SCSI 访问同一份 GPT/ext4 镜像。第三条命令通过 SDHCI 访问 MBR/FAT32 镜像。运行时加载 /boot/Image 与 /boot/initrd，Linux 执行 initramfs 中的 Rust PID 1，输出 RBOOT_USERSPACE_OK。脚本识别到该标记后退出。验证终点是用户态入口，磁盘上的文件系统用于提供启动文件。
 
-需要交互时执行 `python disk_run.py nvme gpt-ext4.raw`，在 RBoot 提示符输入以下命令。
+需要交互时执行 `python tools/disk_run.py nvme gpt-ext4.raw`，在 RBoot 提示符输入以下命令。
 
 ```text
 part list nvme 0
@@ -63,12 +63,12 @@ alloc 从高端寻找指定长度与对齐的连续空间，返回值为本次�
 
 ## 重建与验证
 
-```powershell
-.\build.ps1
-python kernel.py
-python disk_images.py
+```sh
+make
+python tools/kernel.py
+python tools/disk_images.py
 ```
 
-kernel.py 校验已记录的 Alpine ARM64 内核摘要。已有未压缩 target/Image 时可以跳过该步骤。disk_images.py 调用 WSL2 的 ubuntu-jammy，使用 sgdisk、sfdisk、mkfs.ext4、e2fsck、mkfs.fat、fsck.fat 和 mtools。mcopy 缺失时脚本通过 apt-get download 将 mtools 解包至 target/tools。生成过程只操作工程 target 下的测试文件，更新同名镜像。两块测试盘各包含一个 96 MiB 分区，起始 LBA 为 2048。
+tools/kernel.py 校验已记录的 Alpine ARM64 内核摘要。已有未压缩 target/Image 时可以跳过该步骤。tools/disk_images.py 调用 WSL2 的 ubuntu-jammy，使用 sgdisk、sfdisk、mkfs.ext4、e2fsck、mkfs.fat、fsck.fat 和 mtools。mcopy 缺失时脚本通过 apt-get download 将 mtools 解包至 target/tools。生成过程只操作工程 target 下的测试文件，更新同名镜像。两块测试盘各包含一个 96 MiB 分区，起始 LBA 为 2048。
 
-新版测试盘包含 /boot/Image.gz、/boot/linux.itb 和 [extlinux 启动配置](BOOTFLOW.md)，首次从旧版本迁移时执行 `python disk_images.py` 重新生成测试盘。
+新版测试盘包含 /boot/Image.gz、/boot/linux.itb 和 [extlinux 启动配置](BOOTFLOW.md)，首次从旧版本迁移时执行 `python tools/disk_images.py` 重新生成测试盘。

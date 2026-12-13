@@ -19,7 +19,7 @@ if __name__ == "__main__":
     kind = sys.argv[1] if len(sys.argv)>1 else "nvme"
     image = TARGET / (sys.argv[2] if len(sys.argv)>2 else "gpt-ext4.raw")
     if not image.exists():
-        sys.exit("Run python disk_images.py first")
+        sys.exit("Run python tools/disk_images.py first")
     board = args(kind, image)
     import os
     if "RBOOT_FLASH" in os.environ:

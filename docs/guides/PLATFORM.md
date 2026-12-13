@@ -2,27 +2,27 @@
 
 ## 配置固件
 
-在工程根目录使用 PowerShell。构建依赖 Python、Kconfiglib、Rust 裸机目标以及 LLVM 的 clang、llvm-ar、llvm-objcopy。EFI 测试还需要 lld-link。发行包附带默认、安全、精简、EL2 和 i.MX8MP 五份固件。参见[配置与验证](../security/TRUST_RUNTIME.md)。
+在工程根目录使用 GNU Make。构建依赖 Python、Kconfiglib、Rust 裸机目标以及 LLVM 的 clang、llvm-ar、llvm-objcopy。EFI 测试还需要 lld-link。发行包附带默认、安全、精简、EL2 和 i.MX8MP 五份固件。参见[配置与验证](../security/TRUST_RUNTIME.md)。
 
-```powershell
+```sh
 python -m pip install kconfiglib==14.1.0
-python configure.py qemu_virt_defconfig
-./build.ps1
-python run.py
+make qemu_virt_defconfig
+make
+python tools/run.py
 ```
 
-[Kconfig](../../Kconfig) 定义选项与依赖，[configure.py](../../configure.py) 解析配置，[build.rs](../../build.rs) 向 Rust 编译器传递选项。默认选择 configs/qemu_virt_defconfig。工作目录有 .config 时优先使用它。RBOOT_CONFIG 环境变量可临时指定另一份配置文件。
+[Kconfig](../../Kconfig) 定义选项与依赖，[tools/configure.py](../../tools/configure.py) 解析配置，[build.rs](../../build.rs) 向 Rust 编译器传递选项。默认选择 configs/qemu_virt_defconfig。工作目录有 .config 时优先使用它。RBOOT_CONFIG 环境变量可临时指定另一份配置文件。
 
 | 操作 | 命令 |
 |---|---|
-| Windows 图形配置，需要 Tk | python configure.py guiconfig |
-| 终端菜单，需要 curses | python configure.py menuconfig |
-| 用默认值补齐新选项 | python configure.py olddefconfig |
-| 导出相对默认值的差异 | python configure.py savedefconfig |
-| 打印依赖求值结果 | python configure.py emit |
-| 切换到精简配置 | python configure.py minimal_defconfig |
+| Windows 图形配置，需要 Tk | make guiconfig |
+| 终端菜单，需要 curses | make menuconfig |
+| 用默认值补齐新选项 | make olddefconfig |
+| 导出相对默认值的差异 | make savedefconfig |
+| 打印依赖求值结果 | make emit |
+| 切换到精简配置 | make minimal_defconfig |
 
-切换配置后执行 ./build.ps1。精简配置保留 extlinux、基本命令和 4 条历史，关闭 Hush 控制语法、光标编辑、USB 和 EFI。USB_STORAGE 依赖 USB，BOOTMETH_EFILOADER 依赖 EFI_LOADER。HISTORY_SIZE 可设 1 至 32。完整回归使用 qemu_virt_defconfig。
+切换配置后执行 make。精简配置保留 extlinux、基本命令和 4 条历史，关闭 Hush 控制语法、光标编辑、USB 和 EFI。USB_STORAGE 依赖 USB，BOOTMETH_EFILOADER 依赖 EFI_LOADER。HISTORY_SIZE 可设 1 至 32。完整回归使用 qemu_virt_defconfig。
 
 ## 交互与脚本
 
@@ -41,8 +41,8 @@ false && echo skipped || echo fallback
 
 ## USB 主机与磁盘
 
-```powershell
-python disk_run.py usb mbr-fat32.raw
+```sh
+python tools/disk_run.py usb mbr-fat32.raw
 ```
 
 ```text
@@ -59,8 +59,8 @@ bootflow scan -lb
 
 ## ARM64 EFI 应用
 
-```powershell
-python run.py "tftp 48000000 BOOTAA64.EFI" "bootefi 48000000 c00"
+```sh
+python tools/run.py "tftp 48000000 BOOTAA64.EFI" "bootefi 48000000 c00"
 ```
 
 随包探针为 3072 字节，c00 是它的十六进制长度。TFTP、HTTP 和磁盘 load 都会更新 fileaddr、filesize。将自备可信程序放到 /EFI/BOOT/BOOTAA64.EFI 后可以执行以下命令。

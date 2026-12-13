@@ -8,34 +8,38 @@ RBoot 是面向 ARM64 的 Rust 裸机引导程序，采用 U-Boot 风格的设�
 
 ## 快速开始
 
-在工程根目录使用 PowerShell。验证环境包含 Rust 1.95.0、LLVM 的 clang、llvm-ar 和 llvm-objcopy、Python 3.13、QEMU 10.2.0。构建时 Cargo 缓存放在工程的 .cargo-cache，生成物位于 target。
+在工程根目录使用 GNU Make。验证环境包含 Rust 1.95.0、LLVM 的 clang、llvm-ar 和 llvm-objcopy、Python 3.13、QEMU 10.2.0。构建时 Cargo 缓存放在工程的 .cargo-cache，生成物位于 target。
 
-```powershell
+```sh
 python -m pip install kconfiglib==14.1.0
 rustup target add aarch64-unknown-none-softfloat
-python configure.py qemu_virt_defconfig
-./build.ps1
-python run.py
+make qemu_virt_defconfig
+make
+make run
 ```
 
-出现 `=>` 后输入 `help`、`mmu`、`dm tree`、`pci` 或 `secureboot status`。默认开发配置允许未签名启动，首次证书注册应在隔离环境完成。脚本化串口检查可以执行 `python run.py "mmu" "dm tree"`。
+出现 `=>` 后输入 `help`、`mmu`、`dm tree`、`pci` 或 `secureboot status`。默认开发配置允许未签名启动，首次证书注册应在隔离环境完成。脚本化串口检查可以执行 `python tools/run.py "mmu" "dm tree"`。
+
+构建入口使用 GNU Make。Windows 默认调用 `python`，Linux 默认调用 `python3`。可用 `make PYTHON=python3` 指定解释器。文档中的 `python` 指 Python 3。工具集中在 [tools](tools/)，用 `make help` 查看目标。
+
+磁盘、SPL 和 FIT 工具使用 Linux 命令。Linux 主机直接执行，Windows 通过 WSL 调用，默认发行版为 `ubuntu-jammy`，可设置 `RBOOT_WSL_DISTRO` 切换。
 
 ### 从磁盘进入 Linux
 
 按[磁盘指南](docs/boot/DISK_BOOT.md)准备 WSL2 ubuntu-jammy、磁盘工具及测试内核。已有测试盘时可直接执行最后两行。预期串口输出 `RBOOT_USERSPACE_OK`。
 
-```powershell
-python kernel.py
-python disk_images.py
-python disk_run.py nvme gpt-ext4.raw "bootflow scan -lb"
-python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
+```sh
+python tools/kernel.py
+python tools/disk_images.py
+python tools/disk_run.py nvme gpt-ext4.raw "bootflow scan -lb"
+python tools/disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 ```
 
-运行 `python menu_run.py` 后在串口输入 `bootmenu show 30`，用 USB 键盘选择启动项。运行 `python recovery.py` 后打开[本机升级页](http://127.0.0.1:8088/)。升级包、专用介质和签名材料的准备步骤见[固件恢复](docs/update/RECOVERY.md)及[系统 A/B](docs/update/SYSTEM_AB.md)。
+运行 `python tools/menu_run.py` 后在串口输入 `bootmenu show 30`，用 USB 键盘选择启动项。运行 `python tools/recovery.py` 后打开[本机升级页](http://127.0.0.1:8088/)。升级包、专用介质和签名材料的准备步骤见[固件恢复](docs/update/RECOVERY.md)及[系统 A/B](docs/update/SYSTEM_AB.md)。
 
 ## 固件与验证范围
 
-`./profiles.ps1 all` 在 target 下生成五份固件。固件大小为本次构建的裸二进制长度，不包含 Linux、根文件系统、DTB 和磁盘镜像。
+`make profiles` 在 target 下生成五份固件。固件大小为本次构建的裸二进制长度，不包含 Linux、根文件系统、DTB 和磁盘镜像。
 
 | 文件 | 字节 | 用途与验证边界 |
 |---|---:|---|
@@ -49,7 +53,7 @@ python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 
 ### SPL 多介质启动
 
-[多介质指南](docs/boot/SPL_MEDIA.md)覆盖 i.MX8MP EVK 的 SD、eMMC Boot0、Boot1 和 SPI NOR。解压预构建包后执行 `python media_spl.py --prebuilt boot1 "boottrace show"`，可将 boot1 换为 sd、boot0 或 nor。QEMU 将 SPL 装入 OCRAM，SPL 按早期设备树指定的顺序从控制器读取签名 FIT，经 TF-A BL31 进入 RBoot。直接从 SD 交接的入口为 `python sd_spl.py --prebuilt "boottrace show"`，详见[SD 启动指南](docs/boot/SD_SPL.md)。
+[多介质指南](docs/boot/SPL_MEDIA.md)覆盖 i.MX8MP EVK 的 SD、eMMC Boot0、Boot1 和 SPI NOR。解压预构建包后执行 `python tools/media_spl.py --prebuilt boot1 "boottrace show"`，可将 boot1 换为 sd、boot0 或 nor。QEMU 将 SPL 装入 OCRAM，SPL 按早期设备树指定的顺序从控制器读取签名 FIT，经 TF-A BL31 进入 RBoot。直接从 SD 交接的入口为 `python tools/sd_spl.py --prebuilt "boottrace show"`，详见[SD 启动指南](docs/boot/SD_SPL.md)。
 
 NOR 测试镜像包含 data-offset 和 data-position 两种外置数据 FIT。virt 的 NOR 增量更新命令为 `sf update` 和 `mtd pupdate`，用法见[运行时指南](docs/security/TRUST_RUNTIME.md#nor-增量更新)。
 
@@ -63,12 +67,12 @@ NOR 测试镜像包含 data-offset 和 data-position 两种外置数据 FIT。vi
 
 ### 查看 SPL 启动记录
 
-```powershell
-./profiles.ps1 imx8mp
-python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
+```sh
+make imx8mp
+python tools/spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 ```
 
-已包含二进制的发布包可执行 `python spl_run.py --prebuilt "ddr info" "boottrace show"`，使用包内匹配的前级、DTB 和主程序。省略串口命令可以进入交互模式。前级内嵌早期设备树，按依赖顺序发现 RAM、时钟和串口。二阶段通过 OCRAM 记录显示检测范围、搬运校验值和分段耗时。当前 QEMU 运行在预置内存上，训练次数为零。详见 [SPL 和 DDR](docs/architecture/DDR.md)。
+已包含二进制的发布包可执行 `python tools/spl_run.py --prebuilt "ddr info" "boottrace show"`，使用包内匹配的前级、DTB 和主程序。省略串口命令可以进入交互模式。前级内嵌早期设备树，按依赖顺序发现 RAM、时钟和串口。二阶段通过 OCRAM 记录显示检测范围、搬运校验值和分段耗时。当前 QEMU 运行在预置内存上，训练次数为零。详见 [SPL 和 DDR](docs/architecture/DDR.md)。
 
 ## 源码导航
 

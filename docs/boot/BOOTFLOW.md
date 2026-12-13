@@ -4,15 +4,15 @@
 
 将工程包和磁盘包解压到同一目录，让两个 .raw 文件位于 rboot/target。进入 rboot 目录，任选一条命令。每次启动使用 QEMU 临时写快照，脚本看到 RBOOT_USERSPACE_OK 后退出。需要重建测试盘时见 [磁盘启动说明](DISK_BOOT.md)。
 
-```powershell
-python disk_run.py nvme gpt-ext4.raw "bootflow scan -lb"
-python disk_run.py scsi gpt-ext4.raw "bootflow scan" "bootflow select fit" "bootflow boot"
-python disk_run.py mmc mbr-fat32.raw "bootflow scan -l" "bootflow select rescue" "bootflow boot"
+```sh
+python tools/disk_run.py nvme gpt-ext4.raw "bootflow scan -lb"
+python tools/disk_run.py scsi gpt-ext4.raw "bootflow scan" "bootflow select fit" "bootflow boot"
+python tools/disk_run.py mmc mbr-fat32.raw "bootflow scan -l" "bootflow select rescue" "bootflow boot"
 ```
 
 ## 发现和选择
 
-参考 [U-Boot bootflow 命令](https://docs.u-boot.org/en/latest/usage/cmd/bootflow.html)。本阶段实现面向本地磁盘的命令子集。执行 `python disk_run.py nvme gpt-ext4.raw` 进入交互串口。
+参考 [U-Boot bootflow 命令](https://docs.u-boot.org/en/latest/usage/cmd/bootflow.html)。本阶段实现面向本地磁盘的命令子集。执行 `python tools/disk_run.py nvme gpt-ext4.raw` 进入交互串口。
 
 | 命令 | 作用 |
 |---|---|
@@ -58,7 +58,7 @@ bootm ${fileaddr} ${filesize}
 
 ## 自动启动和回退
 
-在 PowerShell 设置 `$env:RBOOT_FLASH='target/bootflow.raw'` 后启动交互串口，使用独立的持久化环境。在串口执行以下命令。
+在终端设置 `export RBOOT_FLASH='target/bootflow.raw'` 后启动交互串口，使用独立的持久化环境。在串口执行以下命令。
 
 ```text
 setenv boot_targets nvme0 scsi0 mmc0
@@ -68,8 +68,8 @@ saveenv
 reset
 ```
 
-倒计时按键可返回串口。bootflow scan -b 在内核读取、校验或放置失败时继续尝试下一项。内核接管后的健康确认和看门狗回退由[签名系统 A/B 路径](../update/SYSTEM_AB.md)负责。普通 extlinux 配置适用于受信任的开发磁盘，扫描命令不验证配置的发布者身份。测试后执行 `Remove-Item Env:RBOOT_FLASH` 清除本次 PowerShell 的环境设置。
+倒计时按键可返回串口。bootflow scan -b 在内核读取、校验或放置失败时继续尝试下一项。内核接管后的健康确认和看门狗回退由[签名系统 A/B 路径](../update/SYSTEM_AB.md)负责。普通 extlinux 配置适用于受信任的开发磁盘，扫描命令不验证配置的发布者身份。测试后执行 `unset RBOOT_FLASH` 清除本次终端的环境设置。
 
 ## 更新磁盘镜像
 
-更换内核前先备份需要保留的数据，再按[磁盘指南](DISK_BOOT.md)运行 `python disk_images.py` 生成新镜像。
+更换内核前先备份需要保留的数据，再按[磁盘指南](DISK_BOOT.md)运行 `python tools/disk_images.py` 生成新镜像。

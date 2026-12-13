@@ -1,4 +1,5 @@
 """Build two independent QEMU fixtures with standard Linux filesystem tools."""
+from host import LINUX
 from pathlib import Path
 import os
 import shutil
@@ -6,7 +7,7 @@ import subprocess as sp
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "target"
 MIB = 1 << 20
 
@@ -70,9 +71,10 @@ def build():
 
 
 if __name__ == "__main__":
+    if "--filesystems-only" not in sys.argv:
+        sp.run([sys.executable, "tools/initrd.py"], cwd=ROOT, check=True)
     if sys.platform == "win32":
-        sp.run([sys.executable, "initrd.py"], cwd=ROOT, check=True)
-        sp.run(["wsl.exe", "-d", "ubuntu-jammy", "--", "python3", "disk_images.py"],
+        sp.run(LINUX + ["python3", "tools/disk_images.py", "--filesystems-only"],
                cwd=ROOT, check=True)
     else:
         build()

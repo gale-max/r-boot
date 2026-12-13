@@ -2,7 +2,7 @@
 
 ## 快速体验
 
-在 Windows 工程根目录运行 `python recovery.py`，访问 [本机版本管理页](http://127.0.0.1:8088/)。运行环境需要 Python 3 和带 i6300ESB、e1000、virtio-blk-device 的 qemu-system-aarch64。随包的演示 FIT 已签名。
+在 Windows 工程根目录运行 `python tools/recovery.py`，访问 [本机版本管理页](http://127.0.0.1:8088/)。运行环境需要 Python 3 和带 i6300ESB、e1000、virtio-blk-device 的 qemu-system-aarch64。随包的演示 FIT 已签名。
 
 1. 选择 **Linux 系统**，上传 `target/system-1.itb`，点击“校验并写入”，再点“启动 Linux”。
 2. 等待串口输出 `RBOOT_SYSTEM_OK slot=A version=1`。在该串口输入 `reboot`，等到再次出现 `port 8080`，刷新网页。此时 A 槽显示已确认。
@@ -14,9 +14,9 @@
 
 ## 启动方式
 
-```powershell
-python recovery.py --flash target/demo.raw --system target/demo-system.raw --port 8089
-python recovery.py --flash target/demo.raw --system target/demo-system.raw --port 8089 --normal
+```sh
+python tools/recovery.py --flash target/demo.raw --system target/demo-system.raw --port 8089
+python tools/recovery.py --flash target/demo.raw --system target/demo-system.raw --port 8089 --normal
 ```
 
 两条命令分别用于维护和自动启动，同一对介质每次只启动一个实例。默认使用 target/recovery.raw 和 target/system.raw。首次运行自动创建缺失的介质。备份和恢复时将两者成对处理。
@@ -29,20 +29,20 @@ python recovery.py --flash target/demo.raw --system target/demo-system.raw --por
 
 下面的命令通过 HTTP 访问客机。先让设备处于恢复模式。启动后等 Linux 输出确认标志并在串口输入 reboot，重新进入恢复模式再继续下一组操作。
 
-```powershell
-python http_upgrade.py versions
-python http_upgrade.py upload target/system-1.itb
-python http_upgrade.py boot
+```sh
+python tools/http_upgrade.py versions
+python tools/http_upgrade.py upload target/system-1.itb
+python tools/http_upgrade.py boot
 
-python http_upgrade.py upload target/system-2.itb
-python http_upgrade.py boot
+python tools/http_upgrade.py upload target/system-2.itb
+python tools/http_upgrade.py boot
 
-python http_upgrade.py versions
-python http_upgrade.py rollback 1
-python http_upgrade.py boot
+python tools/http_upgrade.py versions
+python tools/http_upgrade.py rollback 1
+python tools/http_upgrade.py boot
 ```
 
-传入 `--port 8089` 切换端口。执行 `python http_upgrade.py cancel` 取消待启动系统。使用 `python http_upgrade.py --firmware upload target/firmware-1.itb` 管理引导固件，相关子命令包括 boot、confirm 和 rollback。
+传入 `--port 8089` 切换端口。执行 `python tools/http_upgrade.py cancel` 取消待启动系统。使用 `python tools/http_upgrade.py --firmware upload target/firmware-1.itb` 管理引导固件，相关子命令包括 boot、confirm 和 rollback。
 
 | 方法和路径 | 用途与请求体 |
 |---|---|
@@ -78,10 +78,10 @@ python http_upgrade.py boot
 
 使用与固件公钥匹配的私钥签名，见 [开发签名说明](RECOVERY.md)。演示包依赖已准备好的 target/Image、Alpine [initramfs-virt](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/netboot/initramfs-virt) 和 WSL ubuntu-jammy。脚本对下载的 initramfs 检查固定 SHA-256，提取 BusyBox、musl 及匹配内核的 VirtIO 和 SquashFS 模块。镜像站更新文件时请使用匹配的缓存。WSL 工具按需解包到 target/tools。
 
-```powershell
-python system_image.py 1
-python system_image.py 2
-python system_image.py 4 --kernel target/Image --initrd target/custom.cpio.gz --rootfs target/custom.sq
+```sh
+python tools/system_image.py 1
+python tools/system_image.py 2
+python tools/system_image.py 4 --kernel target/Image --initrd target/custom.cpio.gz --rootfs target/custom.sq
 ```
 
 自定义根分区镜像应按 512 字节对齐，容量上限 32 MiB。自定义 initramfs 和 PID 1 需实现上述挂载、确认和看门狗交接协议。客户端检查健康结果时应使用应用自身的就绪条件。示例的确认扇区用于关联启动尝试，可写磁盘的特权进程具有修改能力。硬件防回滚、实板电源故障及独立硬件看门狗需要按目标板验证。

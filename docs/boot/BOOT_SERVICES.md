@@ -2,10 +2,10 @@
 
 ## 直接运行
 
-使用默认 qemu_virt_defconfig。将磁盘包解压到工程，确认 target 下有 mbr-fat32.raw 和 gpt-ext4.raw。Windows PowerShell 进入工程根目录，按需执行。
+使用默认 qemu_virt_defconfig。将磁盘包解压到工程，确认 target 下有 mbr-fat32.raw 和 gpt-ext4.raw。进入工程根目录，按需执行。
 
-```powershell
-python disk_run.py nvme gpt-ext4.raw
+```sh
+python tools/disk_run.py nvme gpt-ext4.raw
 ```
 
 在串口先从分区装入 ARM64 Image 和 initramfs。地址和长度使用十六进制。使用 filesize 前先保存内核长度，因为后一次 load 会更新它。
@@ -35,10 +35,10 @@ bootefi 42000000 ${kernel_size} 47000000:${filesize}
 | 系统交接 | 配置表、DTB、LoadFile2 initrd、ExitBootServices、释放启动盘 DMA |
 | 其他 | 控制台、CRC32、CopyMem、SetMem、i6300ESB 看门狗 |
 
-从磁盘 bootflow 进入 EFI 时，GRUB 通过只读 EFI Block I/O 读取启动盘，自行解析分区和文件系统。[GRUB 生成脚本](../../grub_image.py) 使用 Debian 的 grub-common 与 grub-efi-arm64-bin 2.06-13+deb12u2。下载到 target/grub 后校验固定 SHA-256，在 WSL ubuntu-jammy 中解包，调用 grub-mkimage。生成测试镜像需要 target/Image 和 target/initrd。依次运行 `python kernel.py` 和 `python initrd.py` 准备这两个文件。
+从磁盘 bootflow 进入 EFI 时，GRUB 通过只读 EFI Block I/O 读取启动盘，自行解析分区和文件系统。[GRUB 生成脚本](../../tools/grub_image.py) 使用 Debian 的 grub-common 与 grub-efi-arm64-bin 2.06-13+deb12u2。下载到 target/grub 后校验固定 SHA-256，在 WSL ubuntu-jammy 中解包，调用 grub-mkimage。生成测试镜像需要 target/Image 和 target/initrd。依次运行 `python tools/kernel.py` 和 `python tools/initrd.py` 准备这两个文件。
 
-```powershell
-python grub_image.py
+```sh
+python tools/grub_image.py
 ```
 
 - chain.efi 内置 memdisk，GRUB 从里面载入 Image 和 initrd。使用 QEMU loader 预置文件到 RAM，由 RBoot 执行 bootefi。
@@ -68,7 +68,7 @@ QEMU 适配范围是 xHCI 根端口和一层 Hub，BOT 存储，LUN 0。运行�
 
 ## PXE
 
-使用 python run.py 提供的网络，默认 TFTP 根目录为 target。在 target/pxelinux.cfg/default 写入：
+使用 python tools/run.py 提供的网络，默认 TFTP 根目录为 target。在 target/pxelinux.cfg/default 写入：
 
 ```text
 DEFAULT virt
@@ -92,7 +92,7 @@ pxe boot virt
 
 [驱动](../../src/drivers/spi/mod.rs) 将总线事务与芯片命令分开。sf probe 和 nand probe 按启动树的 spi-gpio、PL061、低有效片选 0 和 1 探测，使用模式 0。NOR 目标 JEDEC ef4017，8 MiB，256 字节页、4 KiB 擦除块。NAND 目标 efaa21，128 MiB，2048 字节数据页加 64 字节 OOB，128 KiB 擦除块。NAND 写入按整页对齐，检查坏块首个 OOB 字节和芯片状态，坏块操作返回错误。
 
-默认 QEMU virt 使用命令级仿真测试 SPI。sandbox 每次创建一片新的易失介质，每片最多 256 个 2 KiB 已写入页。以下示例仅操作仿真介质。使用 python run.py，先用 `python -c "from pathlib import Path; Path('target/pattern.bin').write_bytes(bytes(range(256))*64)"` 准备 16 KiB 示例数据。
+默认 QEMU virt 使用命令级仿真测试 SPI。sandbox 每次创建一片新的易失介质，每片最多 256 个 2 KiB 已写入页。以下示例仅操作仿真介质。使用 python tools/run.py，先用 `python -c "from pathlib import Path; Path('target/pattern.bin').write_bytes(bytes(range(256))*64)"` 准备 16 KiB 示例数据。
 
 ```text
 sf sandbox
