@@ -62,6 +62,8 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     stop("ddr panic\n")
 }
 const DTB: usize = 0x40000000;
+include!(env!("SPL_MANIFEST"));
+const SOURCE: usize = 0x45000000;
 const NEXT: usize = 0x40200000;
 #[no_mangle]
 extern "C" fn stage() -> ! {
@@ -84,20 +86,40 @@ extern "C" fn stage() -> ! {
         timeout_us: 0,
         poll_limit: 0,
     };
-    if ddr::prepared(&plan, &mut Ram, || {}).is_err() {
+    let Ok(ready) = ddr::prepared(&plan, &mut Ram, || {}) else {
         stop("ddr probe failed\n")
-    }
+    };
     say("ddr probe ok 1m\n");
+    let region = |a: usize| Region {
+        start: a as u64,
+        bytes: SIZE as u64,
+    };
+    let protected = [
+        Region {
+            start: DTB as u64,
+            bytes: 0x200000,
+        },
+        Region {
+            start: 0x42000000,
+            bytes: 0x2000000,
+        },
+    ];
+    if ddr::spl::layout(&ready, region(SOURCE), region(NEXT), &protected).is_err() {
+        stop("spl invalid layout\n")
+    }
     unsafe {
-        if read_volatile(DTB as *const u32) != 0xedfe0dd0 {
+        if ddr::spl::check_dtb(core::slice::from_raw_parts(DTB as *const u8, 40), 0x200000).is_err()
+        {
             stop("ddr invalid dtb\n")
         }
-        if read_volatile(NEXT as *const u32) != 0x14000006
-            || read_volatile((NEXT + 4) as *const [u8; 8]) != *b"RBOOT64!"
-            || read_volatile((NEXT + 16) as *const u32) != 3
-        {
-            stop("ddr invalid stage\n")
+        // The validated loader buffers are disjoint and exclusively owned by this CPU.
+        let src = core::slice::from_raw_parts(SOURCE as *const u8, SIZE);
+        let dst = core::slice::from_raw_parts_mut(NEXT as *mut u8, SIZE);
+        match ddr::spl::load(src, dst, CRC, || {}) {
+            Ok(()) => say("spl copied crc ok\n"),
+            Err(ddr::spl::LoadError::Checksum) => stop("spl crc failed\n"),
+            Err(_) => stop("ddr invalid stage\n"),
         }
-        asm!("dsb sy","isb","br x9",in("x9")NEXT,in("x0")DTB,options(noreturn))
+        asm!("dsb sy","ic iallu","dsb sy","isb","br x9",in("x9")NEXT,in("x0")DTB,options(noreturn))
     }
 }

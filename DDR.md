@@ -12,15 +12,15 @@ python test_ddr.py
 python test_imx.py
 ```
 
-单独执行 `python ddr_build.py` 生成 target/ddr/libddr.rlib、qemu-imx8mp.elf 与 qemu-imx8mp.bin。原有五个二阶段构建保持独立。QEMU 前级使用 [EVK 的 SPL 地址配置](https://github.com/u-boot/u-boot/blob/v2025.10/configs/imx8mp_evk_defconfig)，由 QEMU loader 装入。实板启动镜像需要额外的 Boot ROM 封装、板级驱动和后续加载程序。
+生成 target/rboot-imx8mp.bin 后执行 `python ddr_build.py` 生成 target/ddr/libddr.rlib、qemu-imx8mp.elf 与 qemu-imx8mp.bin。构建脚本将二阶段长度与 CRC32 写入前级，更新二阶段后需要重建前级。原有五个二阶段构建保持独立。QEMU 前级使用 [EVK 的 SPL 地址配置](https://github.com/u-boot/u-boot/blob/v2025.10/configs/imx8mp_evk_defconfig)，由 QEMU loader 装入。实板启动镜像需要额外的 Boot ROM 封装、板级驱动和后续加载程序。
 
 | 路径 | 执行内容 | 证据 |
 |---|---|---|
 | cold | 板级控制器按档位初始化，成功后测试 RAM | [主机测试](ddr_tests.rs)使用模拟控制器和内存，覆盖时序、故障和重试 |
-| prepared | 直接检测已有 RAM | [QEMU 前级](bsp/imx8mp_evk/ddr/stage.rs)从 EL3 启动，检查 DTB 魔数和 RBoot 入口头，再进入二阶段 |
+| prepared | 直接检测已有 RAM | [QEMU 前级](bsp/imx8mp_evk/ddr/stage.rs)从 EL3 启动，检查 DTB 头部及区间、RBoot 入口和 CRC32，搬运后读回校验，再进入二阶段 |
 | 原二阶段 | QEMU 直接进入 RBoot | [独立回归](test_imx.py)覆盖 UART2、设备树、EL1 MMU、Hush 和 ARM64 交接探针 |
 
-QEMU 预装内存，串口标记为 `ddr ocram prepared` 和 `ddr probe ok 1m`。这些标记说明内存检测和前级执行路径通过。物理 DDR 训练、总容量、信号裕量和温度稳定性需要板测。入口头检查只识别格式，镜像认证由可信启动链负责。
+QEMU 预装内存，串口标记为 `ddr ocram prepared`、`ddr probe ok 1m` 和 `spl copied crc ok`。这些标记说明内存检测和前级执行路径通过。物理 DDR 训练、总容量、信号裕量和温度稳定性需要板测。入口头检查只识别格式，镜像认证由可信启动链负责。
 
 ## 板级接入
 
@@ -39,6 +39,16 @@ QEMU 预装内存，串口标记为 `ddr ocram prepared` 和 `ddr probe ok 1m`�
 
 训练、校准、DFI 或内存自检失败后，框架先执行 Recover，再按配置选择下一档。供电、复位、时钟、控制器、PHY 配置和端口开启错误在恢复后直接返回。每档最多一次，成功返回选定档位、尝试次数和最近一次降频原因。板级驱动应在恢复前保存详细诊断，恢复失败时上层收到恢复错误。
 
+## 寄存器表与 PHY 训练
+
+[Platform](src/ddr/platform.rs) 实现 Controller。每个 Settings 绑定一个档位，每个 Frequency 对应一个训练点。构造时核对档位、频点、固件类型与长度，以及各阶段寄存器表是否齐全。Board::select 决定 Bus 操作的目标。引脚复用完成后才访问 PMIC，随后依次执行复位、时钟、控制器及 PHY 配置。板级代码负责实现 MMIO 和 PMIC 传输，核对寄存器范围、访问宽度与时序。
+
+[Trainer](src/ddr/phy.rs) 采用 i.MX8M PHY 字索引。每个训练点先切换时钟，接着按小端半字写入 32 KiB IMEM 与 16 KiB DMEM，再完整读回。每轮最多处理 32 个半字，单点传输与校验共需 1536 轮。poll_limit 还要覆盖频率切换、参数表、消息与结束操作。固件由 BSP 提供，传入前应完成来源校验和对应尺寸的填充。
+
+训练过程中分别处理主消息、流消息头与参数。单条流消息最多接收 256 个参数，消息握手由外层超时和看门狗覆盖。收到成功消息后暂停 PMU，由 Board::capture 读取结果。LPDDR4 的 1D 点可以调用 Cdd::read_lpddr4 获取两通道的读写延时，再用 imx8mp_timings 从原始 DRAMTMG2 和 RANKCTL 计算新值。板级实现负责保存每个频点的结果、通过 finish 释放 PHY 访问权，并在 DFI 握手前的控制器可写阶段应用时序。参考 [训练流程](https://github.com/u-boot/u-boot/blob/v2025.10/drivers/ddr/imx/phy/ddrphy_train.c)、[消息握手](https://github.com/u-boot/u-boot/blob/v2025.10/drivers/ddr/imx/phy/ddrphy_utils.c) 和 [i.MX8M 控制器时序](https://github.com/u-boot/u-boot/blob/v2025.10/drivers/ddr/imx/imx8m/ddr_init.c)。
+
+[主机测试](ddr_platform_tests.rs) 使用模拟总线和测试字节数组，覆盖 1D/2D、双通道结果、流消息、PMIC 错误、读回失配、握手超时与降频。真实 PMU 固件和板级电气参数需单独准备。
+
 ## QEMU 内存布局
 
 | 范围，右端开区间 | 用途 |
@@ -48,8 +58,11 @@ QEMU 预装内存，串口标记为 `ddr ocram prepared` 和 `ddr probe ok 1m`�
 | 0x40000000 至 0x50000000 | 监控 DTB 声明的 256 MiB 窗口 |
 | 0x40000000 至 0x44000000 | 保留 DTB、0x40200000 的 RBoot 和 0x42000000 的交接探针 |
 | 0x44000000 至 0x44100000 | 独占破坏性自检区，完成后清零 |
+| 0x45000000 至 0x46000000 | 二阶段暂存窗口，最大 16 MiB |
 
 自检区须按 8 字节对齐，长度取 16 字节到 1 MiB 之间的二次幂。先验证加法溢出、窗口边界和保留区重叠，再执行 64 位行走 1 和 0、二次幂偏移地址别名、全区地址相关图案及反码逆序校验。实际硬件地址线故障可能把写入映射到别处，冷启动自检应安排在装载重要数据之前。
+
+[SPL](src/ddr/spl.rs) 在内存自检通过后检查源区、目标区和保护区边界，从暂存窗口复制到 0x40200000，并在跳转前同步指令缓存。QEMU loader 依然负责预装 DTB、交接探针和暂存镜像。CRC32 用于检测搬运错误和构建版本错配。回归测试还覆盖 DTB 缺失或超长、二阶段缺失和镜像尾字节损坏。
 
 ## 实板验收
 

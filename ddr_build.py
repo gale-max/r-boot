@@ -1,6 +1,8 @@
 """Build the pre-DRAM library and the QEMU-only OCRAM stage."""
 from pathlib import Path
 import subprocess
+import os
+import zlib
 
 OUT = Path("target/ddr")
 BOARD = Path("bsp/imx8mp_evk/ddr")
@@ -17,8 +19,15 @@ def build():
     image = elf.with_suffix(".bin")
     subprocess.run(rust + ["--crate-type=rlib", "--crate-name=ddr",
                            "src/ddr/mod.rs", "-o", lib], check=True)
+    payload = Path("target/rboot-imx8mp.bin").read_bytes()
+    if not 28 <= len(payload) <= 0x1000000:
+        raise ValueError("invalid rboot payload length")
+    manifest = OUT / "manifest.rs"
+    manifest.write_text(f"const SIZE: usize = {len(payload)};\n"
+                        f"const CRC: u32 = {zlib.crc32(payload)};\n")
     subprocess.run(rust + [BOARD / "stage.rs", "--extern", f"ddr={lib}",
-                           f"-Clink-arg=-T{BOARD}/stage.ld", "-o", elf], check=True)
+                           f"-Clink-arg=-T{BOARD}/stage.ld", "-o", elf], check=True,
+                   env=dict(os.environ, SPL_MANIFEST=str(manifest.resolve())))
     subprocess.run(["llvm-objcopy", "-O", "binary", elf, image], check=True)
     if not 0 < image.stat().st_size <= 0x26000:
         raise ValueError("invalid ocram image size")

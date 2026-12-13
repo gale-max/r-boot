@@ -1,6 +1,9 @@
 //! Pre-DRAM bring-up. All arguments, code and stack must reside in ROM or SRAM.
 #![no_std]
+pub mod phy;
+pub mod platform;
 pub mod sequence;
+pub mod spl;
 use core::task::Poll;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
