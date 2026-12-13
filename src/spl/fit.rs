@@ -7,9 +7,9 @@ use ddr::{
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 type Result<T> = core::result::Result<T, &'static str>;
-pub const SLOT_SIZE: usize = 2 << 20;
-pub const SLOTS: [u32; 2] = [2048, 8192];
+pub const BL31: usize = 0x970000;
 pub struct Image<'a> {
+    pub bl31: Option<&'a [u8]>,
     pub version: u32,
     pub code: &'a [u8],
     pub dtb: &'a [u8],
@@ -44,7 +44,17 @@ fn data<'a>(tree: &Tree<'a>, name: &str, kind: &str) -> Result<&'a [u8]> {
     }
     Ok(bytes)
 }
-fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
+fn reference<'a>(n: Node<'a>, key: &str) -> Result<&'a str> {
+    let val = n.text(key).ok_or("fit reference")?;
+    if val.is_empty() || val.contains('/') || n.prop(key).unwrap().len() != val.len() + 1 {
+        return Err("fit reference");
+    }
+    Ok(val)
+}
+pub fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
+    if cell(blob, 4)? != blob.len() {
+        return Err("fit size");
+    }
     let tree = Tree::parse(blob)?;
     let root = node(&tree, &[])?;
     let raw = root.prop("rboot,ed25519").ok_or("fit unsigned")?;
@@ -66,15 +76,46 @@ fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
     if version == 0 {
         return Err("fit version");
     }
-    let config = node(&tree, &["configurations", "conf-1"])?;
-    if node(&tree, &["configurations"])?.text("default") != Some("conf-1")
-        || config.text("firmware") != Some("firmware")
-        || config.text("fdt") != Some("fdt")
-        || node(&tree, &["images", "firmware"])?.text("os") != Some("u-boot")
-    {
+    let configs = node(&tree, &["configurations"])?;
+    let name = reference(configs, "default")?;
+    let config = node(&tree, &["configurations", name])?;
+    let fdt = reference(config, "fdt")?;
+    let primary = reference(config, "firmware")?;
+    let os = node(&tree, &["images", primary])?.text("os");
+    let (uboot, bl31) = match (os, config.prop("loadables")) {
+        (Some("u-boot"), None) => (primary, None),
+        (Some("arm-trusted-firmware"), Some(_)) => {
+            let second = reference(config, "loadables")?;
+            let bytes = data(&tree, primary, "firmware")?;
+            if !(4..=128 * 1024).contains(&bytes.len()) {
+                return Err("fit atf size");
+            }
+            (second, Some(bytes))
+        }
+        _ => return Err("fit loadables"),
+    };
+    if node(&tree, &["images", uboot])?.text("os") != Some("u-boot") {
         return Err("fit config");
     }
-    let code = data(&tree, "firmware", "firmware")?;
+    // Each role has a single allowed board window. No arbitrary load or entry pointers.
+    let roles = [(uboot, 0x40200000), (fdt, 0x40000000), (primary, BL31)];
+    for &(name, address) in &roles[..if bl31.is_some() { 3 } else { 2 }] {
+        let image = node(&tree, &["images", name])?;
+        for key in ["load", "entry"] {
+            let required = bl31.is_some() && (key == "load" || name != fdt);
+            if let Some(value) = image.prop(key) {
+                if !matches!(value.len(), 4 | 8)
+                    || ddr::fdt::number(value, value.len() / 4)? != address
+                    || (key == "entry" && name == fdt)
+                {
+                    return Err("fit address");
+                }
+            } else if required {
+                return Err("fit address");
+            }
+        }
+    }
+    let code = data(&tree, uboot, "firmware")?;
     if code.len() < 28
         || code[..4] != 0x14000006u32.to_le_bytes()
         || &code[4..12] != b"RBOOT64!"
@@ -82,7 +123,7 @@ fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
     {
         return Err("fit entry");
     }
-    let dtb = data(&tree, "fdt", "flat_dt")?;
+    let dtb = data(&tree, fdt, "flat_dt")?;
     ddr::spl::check_dtb(dtb, dtb.len()).map_err(|_| "fit dtb")?;
     let dt = Tree::parse(dtb)?;
     if node(&dt, &[])?.text("compatible") != Some("fsl,imx8mp-evk") {
@@ -92,24 +133,10 @@ fn parse(blob: &[u8], bank: Region) -> Result<Image<'_>> {
     if ram.base as u64 != bank.start || ram.size as u64 != bank.bytes {
         return Err("dtb ram");
     }
-    Ok(Image { version, code, dtb })
-}
-pub fn read_slot(
-    buf: &mut [u8],
-    lba: u32,
-    bank: Region,
-    mut read: impl FnMut(u32, &mut [u8]) -> Result<()>,
-) -> Result<Image<'_>> {
-    if buf.len() != SLOT_SIZE || !SLOTS.contains(&lba) {
-        return Err("sd slot");
-    }
-    read(lba, &mut buf[..512])?;
-    let size = cell(buf, 4)?;
-    if cell(buf, 0)? != 0xd00dfeed || !(56..=SLOT_SIZE).contains(&size) {
-        return Err("fit header");
-    }
-    for i in 1..size.div_ceil(512) {
-        read(lba + i as u32, &mut buf[i * 512..i * 512 + 512])?;
-    }
-    parse(&buf[..size], bank)
+    Ok(Image {
+        version,
+        code,
+        dtb,
+        bl31,
+    })
 }

@@ -1,9 +1,29 @@
 /include/ "../monitor.dts"
 / {
-    mmc@30b40000 {
+    emmc: mmc@30b60000 {
+        bootph-pre-ram;
+        compatible = "fsl,imx8mp-usdhc";
+        reg = <0 0x30b60000 0 0x10000>;
+        non-removable;
+        bus-width = <8>;
+    };
+    nor: spi@30840000 {
+        bootph-pre-ram;
+        compatible = "fsl,imx8mp-ecspi";
+        reg = <0 0x30840000 0 0x10000>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+        flash@0 { compatible = "jedec,spi-nor"; reg = <0>; spi-max-frequency = <12000000>; };
+    };
+    sd: mmc@30b40000 {
         bootph-pre-ram;
         compatible = "fsl,imx8mp-usdhc";
         reg = <0 0x30b40000 0 0x10000>;
         bus-width = <1>;
     };
+};
+
+&{/chosen} {
+    bootph-pre-ram;
+    u-boot,spl-boot-order = &sd, &emmc, &nor;
 };

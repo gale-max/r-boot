@@ -1,6 +1,7 @@
-//! SPL to RBoot record, little endian u64 fields, v1 (RAM) and v2 (SD). Read before MMU enable.
+//! SPL to RBoot record, little endian u64 fields, v1 (RAM) v2 (SD), v3 (media + TF-A). Read before MMU enable.
 pub const ADDRESS: usize = 0x946000;
 pub const WORDS: usize = 19;
+const MEDIA: u64 = u64::from_le_bytes(*b"RBSPL003");
 const SD: u64 = u64::from_le_bytes(*b"RBSPL002");
 const MAGIC: u64 = u64::from_le_bytes(*b"RBSPL001");
 #[derive(Clone, Copy, Default)]
@@ -15,6 +16,8 @@ pub struct Report {
     pub crc: u64,
     pub ticks: [u64; 5],
     pub hz: u64,
+    pub medium: u8,
+    pub via_atf: bool,
     pub slot: u64,
     pub version: u64,
     pub media_done: u64,
@@ -58,8 +61,12 @@ impl Report {
         if self.slot == 0 {
             w[15] = checksum(&w[..15]);
         } else {
-            w[0] = SD;
-            w[15] = self.slot;
+            w[0] = if self.medium == 0 && !self.via_atf {
+                SD
+            } else {
+                MEDIA
+            };
+            w[15] = self.slot | (u64::from(self.medium) << 8) | (u64::from(self.via_atf) << 16);
             w[16] = self.version;
             w[17] = self.media_done;
             w[18] = checksum(&w[..18]);
@@ -67,9 +74,12 @@ impl Report {
         w
     }
     pub fn decode(w: [u64; WORDS]) -> Option<Self> {
-        let sd = w[0] == SD;
+        let sd = w[0] == SD || w[0] == MEDIA;
+        let slot = w[15] & 255;
+        let medium = if sd { (w[15] >> 8) as u8 } else { 0 };
         if (sd
-            && (!(1..=2).contains(&w[15])
+            && (medium > 3
+                || !(1..=2).contains(&slot)
                 || !(1..=u32::MAX as u64).contains(&w[16])
                 || !(w[12]..=w[13]).contains(&w[17])))
             || (!sd && w[0] != MAGIC)
@@ -85,7 +95,9 @@ impl Report {
             return None;
         }
         let report = Self {
-            slot: if sd { w[15] } else { 0 },
+            medium,
+            via_atf: sd && w[15] & (1 << 16) != 0,
+            slot: if sd { slot } else { 0 },
             version: if sd { w[16] } else { 0 },
             media_done: if sd { w[17] } else { 0 },
             base: w[1],

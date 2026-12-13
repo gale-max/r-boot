@@ -13,6 +13,7 @@ pub enum Kind {
     Power,
     Syscon,
     Mmc,
+    Spi,
     Other,
 }
 pub fn classify(n: Node) -> Kind {
@@ -32,6 +33,7 @@ pub fn classify(n: Node) -> Kind {
     }
     for s in n.prop("compatible").unwrap_or_default().split(|&v| v == 0) {
         match s {
+            b"fsl,imx8mp-ecspi" => return Kind::Spi,
             b"fsl,imx8mp-usdhc" => return Kind::Mmc,
             b"fixed-clock" => return Kind::Clock,
             b"syscon" => return Kind::Syscon,

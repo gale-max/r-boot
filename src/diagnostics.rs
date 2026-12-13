@@ -70,12 +70,26 @@ impl Boot {
                 .enumerate()
             {
                 if i == 2 && r.slot != 0 {
+                    let name = ["sd", "emmc-boot0", "emmc-boot1", "spi-nor"][r.medium as usize];
                     say!(
-                        "source=sd slot={} version={}",
+                        "source={} slot={} version={}",
+                        name,
                         if r.slot == 1 { "a" } else { "b" },
                         r.version
                     );
-                    elapsed("sd load and verify", r.ticks[i], r.media_done, r.hz);
+                    if r.via_atf {
+                        say!("handoff=tf-a bl31 to bl33")
+                    }
+                    elapsed(
+                        match r.medium {
+                            0 => "sd load and verify",
+                            3 => "spi load and verify",
+                            _ => "emmc load and verify",
+                        },
+                        r.ticks[i],
+                        r.media_done,
+                        r.hz,
+                    );
                     elapsed(s, r.media_done, r.ticks[i + 1], r.hz)
                 } else {
                     elapsed(s, r.ticks[i], r.ticks[i + 1], r.hz)

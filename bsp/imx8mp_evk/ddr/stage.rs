@@ -68,8 +68,16 @@ const DTB: usize = 0x40000000;
 #[cfg(not(feature = "sd"))]
 include!(env!("SPL_MANIFEST"));
 #[cfg(feature = "sd")]
-#[path = "../../../src/spl/sd.rs"]
-mod sd;
+#[path = "../../../src/spl/atf.rs"]
+mod atf;
+#[cfg(feature = "sd")]
+#[path = "../../../src/spl/fit.rs"]
+mod fit;
+#[cfg(feature = "sd")]
+#[path = "../../../src/spl/media.rs"]
+mod media;
+#[cfg(feature = "sd")]
+mod nor;
 #[cfg(feature = "sd")]
 mod usdhc;
 const SOURCE: usize = 0x45000000;
@@ -85,14 +93,29 @@ extern "C" fn stage() -> ! {
     let hz: u64;
     unsafe { asm!("mrs {},cntfrq_el0",out(reg)hz,options(nostack)) }
     #[cfg(feature = "sd")]
-    let mut mmc = None;
+    let mut ports = [None; 3];
+    #[cfg(feature = "sd")]
+    let mut policy = None;
     let mut console = false;
     let boot = boot::Boot::discover(include_bytes!(env!("SPL_DTB")), hz, ticks, |kind, node| {
         #[cfg(feature = "sd")]
-        if node.depth == 1 && kind == early::Kind::Mmc {
+        if node.depth == 1 && node.name == "chosen" {
+            policy = node.prop("u-boot,spl-boot-order");
+        }
+        #[cfg(feature = "sd")]
+        if node.depth == 1 && matches!(kind, early::Kind::Mmc | early::Kind::Spi) {
             let reg = node.reg(0)?;
-            if reg.size >= 0xc4 {
-                mmc = Some(reg.base)
+            match (kind, reg.base) {
+                (early::Kind::Mmc, 0x30b40000) if reg.size >= 0xc4 => {
+                    ports[0] = Some((node.name, reg.base))
+                }
+                (early::Kind::Mmc, 0x30b60000) if reg.size >= 0xc4 => {
+                    ports[1] = Some((node.name, reg.base))
+                }
+                (early::Kind::Spi, 0x30840000) if reg.size >= 28 => {
+                    ports[2] = Some((node.name, reg.base))
+                }
+                _ => {}
             }
         }
         if kind == early::Kind::Serial && node.depth == 1 && node.reg(0)?.contains(0x30890000, 0xb8)
@@ -136,7 +159,18 @@ extern "C" fn stage() -> ! {
     #[cfg(not(feature = "sd"))]
     let (src, size, crc) = (SOURCE, SIZE, CRC);
     #[cfg(feature = "sd")]
-    let (src, size, crc, slot, version) = from_card(mmc.expect("sd node"), bank);
+    let Loaded {
+        src,
+        size,
+        crc,
+        slot,
+        version,
+        medium,
+        bl31,
+    } = from_media(
+        media::order(policy.unwrap_or_default(), ports).unwrap_or_else(|e| stop(e)),
+        bank,
+    );
     #[cfg(feature = "sd")]
     let media_done = ticks();
     let region = |a: usize| Region {
@@ -173,6 +207,8 @@ extern "C" fn stage() -> ! {
             slot,
             version,
             media_done,
+            medium,
+            via_atf: bl31 != 0,
             ..report
         };
         say("spl copied crc ok\n");
@@ -180,60 +216,139 @@ extern "C" fn stage() -> ! {
             handoff::ADDRESS as *mut [u64; handoff::WORDS],
             report.encode(),
         );
+        #[cfg(feature = "sd")]
+        if bl31 != 0 {
+            say("spl entering bl31\n");
+            atf::enter(bl31, size)
+        }
         asm!("dsb sy","ic iallu","dsb sy","isb","br x9",in("x9")NEXT,in("x0")DTB,in("x1")handoff::ADDRESS,options(noreturn))
     }
 }
 
 #[cfg(feature = "sd")]
-fn from_card(base: usize, bank: Region) -> (usize, usize, u32, u64, u64) {
-    // The board's minimum bank covers both buffers and the 1 MiB probe.
-    let buf = unsafe { core::slice::from_raw_parts_mut(SOURCE as *mut u8, sd::SLOT_SIZE) };
-    for (i, lba) in sd::SLOTS.iter().enumerate() {
-        let card = match usdhc::Card::open(base) {
-            Ok(c) => c,
+struct Loaded {
+    src: usize,
+    size: usize,
+    crc: u32,
+    slot: u64,
+    version: u64,
+    medium: u8,
+    bl31: usize,
+}
+#[cfg(feature = "sd")]
+fn attempt(dev: &mut impl media::Media, kind: media::Device, bank: Region) -> Option<Loaded> {
+    // Minimum bank covers both buffers. No references survive a rejected copy.
+    let buf = unsafe { core::slice::from_raw_parts_mut(SOURCE as *mut u8, media::SLOT_SIZE) };
+    for (i, &lba) in kind.locations().iter().enumerate() {
+        let image = match media::read(dev, buf, lba, bank) {
+            Ok(v) => v,
             Err(e) => {
+                say(kind.name());
+                say(if i == 0 { " a: " } else { " b: " });
                 say(e);
                 say("\n");
                 continue;
             }
         };
-        match sd::read_slot(buf, *lba, bank, |sector, out| card.sector(sector, out)) {
-            Ok(image) => {
-                let dst =
-                    unsafe { core::slice::from_raw_parts_mut(DTB as *mut u8, image.dtb.len()) };
-                dst.copy_from_slice(image.dtb);
-                if dst != image.dtb {
-                    stop("sd dtb copy failed\n")
-                }
-                say(if i == 0 {
-                    "sd slot=a version="
-                } else {
-                    "sd slot=b version="
-                });
-                let mut digits = [0u8; 10];
-                let mut n = image.version;
-                for digit in digits.iter_mut().rev() {
-                    *digit = b'0' + (n % 10) as u8;
-                    n /= 10
-                }
-                say(core::str::from_utf8(&digits)
-                    .unwrap()
-                    .trim_start_matches('0'));
-                say(" verified\n");
-                return (
-                    image.code.as_ptr() as usize,
-                    image.code.len(),
-                    ddr::spl::crc32(image.code, &mut || {}),
-                    i as u64 + 1,
-                    image.version as u64,
-                );
+        let bl31 = if let Some(code) = image.bl31 {
+            let dst = unsafe { core::slice::from_raw_parts_mut(fit::BL31 as *mut u8, code.len()) };
+            dst.copy_from_slice(code);
+            if dst != code {
+                stop("bl31 copy failed\n")
             }
-            Err(e) => {
-                say(if i == 0 { "sd a: " } else { "sd b: " });
-                say(e);
-                say("\n");
+            code.len()
+        } else {
+            0
+        };
+        let dst = unsafe { core::slice::from_raw_parts_mut(DTB as *mut u8, image.dtb.len()) };
+        dst.copy_from_slice(image.dtb);
+        if dst != image.dtb {
+            stop("dtb copy failed\n")
+        }
+        say(kind.name());
+        say(if i == 0 {
+            " slot=a version="
+        } else {
+            " slot=b version="
+        });
+        let mut digits = [0u8; 10];
+        let mut n = image.version;
+        for digit in digits.iter_mut().rev() {
+            *digit = b'0' + (n % 10) as u8;
+            n /= 10
+        }
+        say(core::str::from_utf8(&digits)
+            .unwrap()
+            .trim_start_matches('0'));
+        say(" verified\n");
+        return Some(Loaded {
+            src: image.code.as_ptr() as usize,
+            size: image.code.len(),
+            crc: ddr::spl::crc32(image.code, &mut || {}),
+            slot: i as u64 + 1,
+            version: image.version as u64,
+            medium: kind as u8,
+            bl31,
+        });
+    }
+    None
+}
+#[cfg(feature = "sd")]
+fn from_media(ports: [Option<usize>; 3], bank: Region) -> Loaded {
+    use media::Device::*;
+    for base in ports.into_iter().flatten() {
+        match base {
+            0x30b40000 => match usdhc::Card::open(base) {
+                Ok(mut dev) => {
+                    if let Some(image) = attempt(&mut dev, Sd, bank) {
+                        return image;
+                    }
+                }
+                Err(e) => {
+                    say(e);
+                    say("\n")
+                }
+            },
+            0x30b60000 => match usdhc::Card::emmc(base) {
+                Ok((mut dev, orig)) => {
+                    let order = if orig >> 3 & 7 == 2 {
+                        [(2, Boot1), (1, Boot0)]
+                    } else {
+                        [(1, Boot0), (2, Boot1)]
+                    };
+                    for (access, kind) in order {
+                        let image = match dev.select(orig, access) {
+                            Ok(()) => attempt(&mut dev, kind, bank),
+                            Err(e) => {
+                                say(e);
+                                say("\n");
+                                None
+                            }
+                        };
+                        if dev.select(orig, orig & 7).is_err() {
+                            stop("emmc restore failed\n")
+                        }
+                        say("emmc partition restored\n");
+                        if let Some(image) = image {
+                            return image;
+                        }
+                    }
+                }
+                Err(e) => {
+                    say("emmc: ");
+                    say(e);
+                    say("\n")
+                }
+            },
+            0x30840000 => {
+                if let Ok(mut dev) = nor::Nor::open(base) {
+                    if let Some(image) = attempt(&mut dev, Nor, bank) {
+                        return image;
+                    }
+                }
             }
+            _ => stop("unknown boot controller\n"),
         }
     }
-    stop("sd recovery required\n")
+    stop("spl recovery required\n")
 }

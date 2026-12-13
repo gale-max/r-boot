@@ -42,7 +42,9 @@ def pad(b):
     return b+bytes(-len(b)%4)
 
 
-def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, linux=False, spl_dtb=None):
+def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, linux=False, spl_dtb=None, bl31=None):
+    if bl31 is not None and (spl_dtb is None or not 4 <= len(bl31) <= 0x20000):
+        raise ValueError("BL31 requires an SPL FIT and must fit 128 KiB")
     if spl_dtb is not None and (version is None or compressed or ramdisk is not None or rootfs is not None or linux):
         raise ValueError("SPL needs version, uncompressed firmware and DTB")
     fw = version is not None
@@ -67,9 +69,16 @@ def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, lin
     def image(name, data, compression):
         begin(name)
         prop("description", name)
-        prop("type", "flat_dt" if name == "fdt" else name)
+        prop("type", {"fdt": "flat_dt", "atf": "firmware"}.get(name, name))
         prop("arch", "arm64")
-        if name != "fdt":
+        if bl31 is not None:
+            address = {"firmware": 0x40200000, "fdt": 0x40000000, "atf": 0x970000}[name]
+            prop("load", u32(address))
+            if name != "fdt":
+                prop("entry", u32(address))
+        if name == "atf":
+            prop("os", "arm-trusted-firmware")
+        elif name != "fdt":
             prop("os", "u-boot" if kind == "firmware" else "linux")
         prop("compression", compression)
         prop("data", data)
@@ -94,6 +103,8 @@ def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, lin
           "gzip" if compressed else "none")
     if spl_dtb is not None:
         image("fdt", spl_dtb, "none")
+    if bl31 is not None:
+        image("atf", bl31, "none")
     if ramdisk is not None:
         image("ramdisk", ramdisk, "none")
     if rootfs is not None:
@@ -105,7 +116,11 @@ def build(payload, version=None, ramdisk=None, compressed=True, rootfs=None, lin
     prop("description", "i.MX8MP EVK" if spl_dtb is not None else "QEMU virt")
     if spl_dtb is not None:
         prop("fdt", "fdt")
-    prop(kind, kind)
+    if bl31 is None:
+        prop(kind, kind)
+    else:
+        prop("firmware", "atf")
+        prop("loadables", "firmware")
     if rootfs is not None:
         prop("filesystem", "filesystem")
     if ramdisk is not None:

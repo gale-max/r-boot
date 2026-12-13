@@ -18,11 +18,11 @@ pub struct Payload<'a> {
     pub crc: u32,
 }
 impl Boot<Discovered> {
-    pub fn discover(
-        blob: &[u8],
+    pub fn discover<'a>(
+        blob: &'a [u8],
         hz: u64,
         ticks: impl Fn() -> u64,
-        visit: impl FnMut(early::Kind, fdt::Node) -> Result<(), &'static str>,
+        visit: impl FnMut(early::Kind, fdt::Node<'a>) -> Result<(), &'static str>,
     ) -> Result<Self, &'static str> {
         let mut report = Report {
             hz,

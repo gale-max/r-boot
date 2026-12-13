@@ -15,19 +15,19 @@ SLOTS = (1 << 20, 4 << 20)
 LIMIT = 2 << 20
 
 
-def compile_stage():
+def compile_stage(dts=BOARD / "sd.dts", dtb=DTB, stage=STAGE):
     OUT.mkdir(exist_ok=True, parents=True)
     subprocess.run(["wsl", "-d", "ubuntu-jammy", "-e", "dtc", "-I", "dts", "-O", "dtb",
-                    "-o", DTB.as_posix(), (BOARD / "sd.dts").as_posix()], check=True)
-    env = dict(os.environ, SPL_DTB=str(DTB.resolve()), CARGO_HOME=str(Path(".cargo-cache").resolve()))
+                    "-o", dtb.as_posix(), dts.as_posix()], check=True)
+    env = dict(os.environ, SPL_DTB=str(dtb.resolve()), CARGO_HOME=str(Path(".cargo-cache").resolve()))
     env["CARGO_ENCODED_RUSTFLAGS"] = f"--remap-path-prefix={Path.cwd()}=/rboot"
     subprocess.run(["cargo", "rustc", "--locked", "--manifest-path", BOARD / "Cargo.toml",
                     "--target", TARGET, "--target-dir", OUT / "sd-build", "--release",
                     "--bin", "rboot-sd-spl", "--", f"-Clink-arg=-T{(BOARD / 'stage.ld').resolve()}"],
                    env=env, check=True)
     elf = OUT / "sd-build" / TARGET / "release" / "rboot-sd-spl"
-    subprocess.run(["llvm-objcopy", "-O", "binary", elf, STAGE], check=True)
-    if not 0 < STAGE.stat().st_size <= 0x26000:
+    subprocess.run(["llvm-objcopy", "-O", "binary", elf, stage], check=True)
+    if not 0 < stage.stat().st_size <= 0x26000:
         raise ValueError("SPL outside OCRAM budget")
 
 
@@ -71,9 +71,9 @@ if __name__ == "__main__":
     if not commands:
         sys.exit(subprocess.call(board() + ["-serial", "stdio"]))
     with machine(board()) as read:
-        banner = read(marker=b"sd recovery required",timeout=20)
+        banner = read(marker=b"spl recovery required",timeout=20)
         print(banner, end="")
-        if "sd recovery required" in banner:
+        if "spl recovery required" in banner:
             sys.exit(1)
         for command in commands:
             print(read(command, timeout=10), end="")

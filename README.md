@@ -37,17 +37,17 @@ python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 
 | 文件 | 字节 | 用途与验证边界 |
 |---|---:|---|
-| rboot.bin | 991,216 | virt EL1，默认开发及磁盘、网络、EFI 启动 |
-| rboot-secure.bin | 991,360 | virt EL1，项目签名策略及安全升级 |
-| rboot-minimal.bin | 570,576 | 精简配置，关闭 USB、EFI、Hush 控制结构及行编辑 |
-| rboot-el2.bin | 991,296 | virt EL2/GICv3，切换至 EL1 后启动 Linux |
-| rboot-imx8mp.bin | 581,904 | i.MX8MP EVK 二阶段，UART2、设备树、MMU、脚本和交接探针 |
+| rboot.bin | 991,008 | virt EL1，默认开发及磁盘、网络、EFI 启动 |
+| rboot-secure.bin | 991,440 | virt EL1，项目签名策略及安全升级 |
+| rboot-minimal.bin | 570,688 | 精简配置，关闭 USB、EFI、Hush 控制结构及行编辑 |
+| rboot-el2.bin | 991,072 | virt EL2/GICv3，切换至 EL1 后启动 Linux |
+| rboot-imx8mp.bin | 583,952 | i.MX8MP EVK 二阶段，UART2、设备树、MMU、脚本和交接探针 |
 
 默认版和安全版的区别见[运行时指南](TRUST_RUNTIME.md)。注册 PK 后，EFI 镜像使用 Authenticode 与 db/dbx 策略。未注册 PK 时，安全配置保留 RBoot 自定义 Ed25519 路径。原生 Linux FIT 与固件升级使用项目签名格式。实际部署应分别验证这两条信任链。
 
-### 从 SD 卡加载 RBoot 和 DTB
+### SPL 多介质启动
 
-[SD 启动指南](SD_SPL.md) 提供独立的 i.MX8MP EVK 前级。预构建包内运行 `python sd_spl.py --prebuilt "boottrace show"`。QEMU 只预装 51,120 字节的 SD 前级，前级通过 USDHC1 读取 SD 卡中的签名 FIT。A 副本加载或校验失败时尝试 B。重新构建和异常测试使用 `./profiles.ps1 imx8mp` 和 `python test_sd_spl.py`，需要匹配项目公钥的开发签名密钥。
+[多介质指南](SPL_MEDIA.md)覆盖 i.MX8MP EVK 的 SD、eMMC Boot0、Boot1 和 SPI NOR。解压预构建包后执行 `python media_spl.py --prebuilt boot1 "boottrace show"`，可将 boot1 换为 sd、boot0 或 nor。QEMU 将 SPL 装入 OCRAM，SPL 按早期设备树指定的顺序从控制器读取签名 FIT，经 TF-A BL31 进入 RBoot。直接从 SD 交接的入口为 `python sd_spl.py --prebuilt "boottrace show"`，详见[SD 启动指南](SD_SPL.md)。
 
 ### DDR 初始化框架
 
@@ -68,14 +68,14 @@ python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 
 | 范围 | 文件数 | 有效代码行 |
 |---|---:|---:|
-| 固件 Rust，src 与 bsp | 68 | 13,377 |
-| BSP 汇编、链接脚本、DTS 与 Web 页面 | 7 | 241 |
+| 固件 Rust，src 与 bsp | 71 | 13,883 |
+| BSP 汇编、链接脚本、DTS 与 Web 页面 | 7 | 260 |
 | Linux 启动与健康检查脚本 | 2 | 50 |
-| 构建、镜像和运行工具 | 23 | 1,105 |
-| 回归脚本和探针 | 35 | 2,847 |
-| **项目代码小计** | **135** | **17,620** |
+| 构建、镜像和运行工具 | 25 | 1,238 |
+| 回归脚本和探针 | 36 | 2,954 |
+| **项目代码小计** | **141** | **18,385** |
 | 随库 libfdt 与 C 适配层 | 17 | 3,079 |
-| **合计** | **152** | **20,699** |
+| **合计** | **158** | **21,464** |
 
 固件 Rust 中 EFI 为 2,310 行，驱动为 2,176 行，文件系统为 1,668 行，内存管理为 624 行，设备模型为 585 行。脚本会输出全部模块的明细。代码行仅反映维护规模，量产进度按下列验收项评估。
 
@@ -85,8 +85,8 @@ python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 
 | 优先级 | 领域 | 当前证据和主要差距 | 建议验收条件 |
 |---|---|---|---|
-| P0 | 冷启动与 BSP | QEMU 支持 OCRAM 前级自检、SD 双副本 FIT 启动和直接加载二阶段。冷启动框架通过主机模拟，实板需接入供电、时钟、DDRC 与 PHY 训练 | 接通 Boot ROM、SPL、DDR 固件、TF-A BL31 与 RBoot，生成可烧录镜像。在目标板冷启动、热复位、看门狗复位后均进入 Linux 用户态 |
-| P0 | 板载设备 | virt 验证 PCI SDHCI、NVMe、VirtIO 和 e1000。i.MX8MP 模型验证 UART2 和前级 USDHC1 读卡 | 实现板级时钟、复位、pinctrl、供电、USDHC、以太网和 PHY。实测 eMMC 读写、总线模式、链路恢复、DMA 一致性与异常超时 |
+| P0 | 冷启动与 BSP | QEMU 支持 OCRAM 前级自检、多介质 FIT 经模拟器专用 TF-A 启动和直接加载二阶段。冷启动框架通过主机模拟，实板需接入供电、时钟、DDRC 与 PHY 训练 | 接通 Boot ROM、SPL、DDR 固件、TF-A BL31 与 RBoot，生成可烧录镜像。在目标板冷启动、热复位、看门狗复位后均进入 Linux 用户态 |
+| P0 | 板载设备 | virt 验证 PCI SDHCI、NVMe、VirtIO 和 e1000。i.MX8MP 模型验证 UART2 和前级 USDHC1、USDHC3、ECSPI3 读取启动镜像 | 实现板级时钟、复位、pinctrl、供电、USDHC、以太网和 PHY。实测 eMMC 读写、总线模式、链路恢复、DMA 一致性与异常超时 |
 | P0 | 启动信任链 | 已测 PK、KEK、db、dbx、短证书链、签名 FIT 和防重放。变量与版本记录依赖可改写介质 | 由 SoC 硬件信任根认证前级和主固件，保护变量、版本水位和调试控制台，验证密钥轮换、旧介质快照与恢复入口的策略 |
 | P0 | 升级及断电恢复 | QEMU 验证 HTTP 升级、A/B 回退、看门狗和用户态确认。管理面使用明文 HTTP | 建立设备身份及管理授权。实板在擦除、写入、切换、确认期间分段断电，核对旧槽、可恢复入口和回滚记录 |
 | P0 | 存储可靠性 | FAT32/ext4 已做写后 CRC 和外部文件系统检查。单次写入上限 512 KiB，ext4 要求干净卸载和 4 KiB 块 | 固定出厂分区与文件系统特性。用实际 eMMC 验证缓存刷写、坏介质、写满和断电一致性。关键更新走独立 A/B 槽 |
