@@ -37,11 +37,11 @@ python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 
 | 文件 | 字节 | 用途与验证边界 |
 |---|---:|---|
-| rboot.bin | 979,376 | virt EL1，默认开发及磁盘、网络、EFI 启动 |
-| rboot-secure.bin | 979,616 | virt EL1，项目签名策略及安全升级 |
-| rboot-minimal.bin | 559,312 | 精简配置，关闭 USB、EFI、Hush 控制结构及行编辑 |
-| rboot-el2.bin | 979,456 | virt EL2/GICv3，切换至 EL1 后启动 Linux |
-| rboot-imx8mp.bin | 568,016 | i.MX8MP EVK 二阶段，UART2、设备树、MMU、脚本和交接探针 |
+| rboot.bin | 990,960 | virt EL1，默认开发及磁盘、网络、EFI 启动 |
+| rboot-secure.bin | 991,104 | virt EL1，项目签名策略及安全升级 |
+| rboot-minimal.bin | 570,352 | 精简配置，关闭 USB、EFI、Hush 控制结构及行编辑 |
+| rboot-el2.bin | 991,024 | virt EL2/GICv3，切换至 EL1 后启动 Linux |
+| rboot-imx8mp.bin | 580,912 | i.MX8MP EVK 二阶段，UART2、设备树、MMU、脚本和交接探针 |
 
 默认版和安全版的区别见[运行时指南](TRUST_RUNTIME.md)。注册 PK 后，EFI 镜像使用 Authenticode 与 db/dbx 策略。未注册 PK 时，安全配置保留 RBoot 自定义 Ed25519 路径。原生 Linux FIT 与固件升级使用项目签名格式。实际部署应分别验证这两条信任链。
 
@@ -49,22 +49,31 @@ python disk_run.py mmc mbr-fat32.raw "diskboot mmc 0:1"
 
 [DDR 接入与验证](DDR.md)介绍独立的 Rust 前级库、板级寄存器表、PHY 固件装载与训练握手、降频恢复、内存检测及 SPL 镜像搬运。执行 `./profiles.ps1 imx8mp` 后运行 `python test_ddr.py`，可验证主机模拟控制器和 QEMU OCRAM 前级。QEMU 从暂存区搬运并校验二阶段镜像。实板总线、寄存器表和训练固件由具体 BSP 接入。
 
+### 查看 SPL 启动记录
+
+```powershell
+./profiles.ps1 imx8mp
+python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
+```
+
+已包含二进制的发布包可执行 `python spl_run.py --prebuilt "ddr info" "boottrace show"`，使用包内匹配的前级、DTB 和主程序。省略串口命令可以进入交互模式。前级内嵌早期设备树，按依赖顺序发现 RAM、时钟和串口。二阶段通过 OCRAM 记录显示检测范围、搬运校验值和分段耗时。当前 QEMU 运行在预置内存上，训练次数为零。独立故障模拟镜像由 `python test_ddr.py` 构建和运行，覆盖超时与降频。详见 [SPL 和 DDR](DDR.md)。
+
 ## 代码规模
 
 统计来自 `python code_stats.py`，使用 Git 跟踪文件的工作区内容和 cloc 2.00。代码行扣除空行和注释，同内容文件按路径分别计算。按所在目录分类，vendor/libfdt 包含少量裸机适配代码。测试脚本内嵌的 EFI C 探针随脚本统计。配置、文档、Cargo 外部依赖、密钥和生成物另计。
 
 | 范围 | 文件数 | 有效代码行 |
 |---|---:|---:|
-| 固件 Rust，src 与 bsp | 61 | 12,359 |
-| BSP 汇编、链接脚本、DTS 与 Web 页面 | 6 | 225 |
+| 固件 Rust，src 与 bsp | 66 | 13,033 |
+| BSP 汇编、链接脚本、DTS 与 Web 页面 | 6 | 232 |
 | Linux 启动与健康检查脚本 | 2 | 50 |
-| 构建、镜像和运行工具 | 21 | 991 |
-| 回归脚本和探针 | 33 | 2,441 |
-| **项目代码小计** | **123** | **16,066** |
+| 构建、镜像和运行工具 | 22 | 1,032 |
+| 回归脚本和探针 | 34 | 2,758 |
+| **项目代码小计** | **130** | **17,105** |
 | 随库 libfdt 与 C 适配层 | 17 | 3,079 |
-| **合计** | **140** | **19,145** |
+| **合计** | **147** | **20,184** |
 
-固件 Rust 中 EFI 为 2,310 行，驱动为 2,170 行，文件系统为 1,668 行，内存管理为 624 行，设备模型为 575 行。脚本会输出全部模块的明细。代码行仅反映维护规模，量产进度按下列验收项评估。
+固件 Rust 中 EFI 为 2,310 行，驱动为 2,176 行，文件系统为 1,668 行，内存管理为 624 行，设备模型为 585 行。脚本会输出全部模块的明细。代码行仅反映维护规模，量产进度按下列验收项评估。
 
 ## 距离产品级 U-Boot 的差距
 

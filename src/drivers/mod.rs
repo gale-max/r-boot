@@ -18,6 +18,12 @@ use crate::dm::{Class, Driver, Match, Ops};
 use Class::*;
 use Match::*;
 // Protocol-specific operations are registered here, not in the command parser.
+pub static RAM: Driver = Driver {
+    name: "ram",
+    class: Ram,
+    id: Child,
+    ops: Ops::Ram,
+};
 pub static MDIO: Driver = Driver {
     name: "e1000_mdio",
     class: Mdio,

@@ -12,6 +12,7 @@ const MAX: usize = 128;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
     Bus,
+    Ram,
     Serial,
     Pci,
     Transport,
@@ -36,6 +37,7 @@ pub enum Match {
 #[derive(Clone, Copy)]
 pub enum Ops {
     Bus,
+    Ram,
     Serial,
     Ecam,
     Virtio,
@@ -177,6 +179,8 @@ impl Model {
             if n.depth == 1 && n.text("device_type") == Some("memory") {
                 let ram = n.reg(0)?;
                 if ram.base == bsp::DT {
+                    let id = dm.bind(parent, &drivers::RAM, ram, Source::Fdt(n.name))?;
+                    dm.probe(id)?;
                     memory = Some(ram)
                 }
             }
@@ -265,6 +269,9 @@ impl Model {
         set_uart(dm.devices[console].reg.base);
         Ok(dm)
     }
+    pub fn ram(&self) -> Result<Region, &'static str> {
+        Ok(self.devices[self.index(Class::Ram, 0).ok_or("ram missing")?].reg)
+    }
     fn index(&self, class: Class, seq: usize) -> Option<usize> {
         self.devices[..self.len]
             .iter()
@@ -301,7 +308,10 @@ impl Model {
         Ok(())
     }
     pub fn remove(&mut self, i: usize) -> Res {
-        if i == 0 || i >= self.len || self.devices[i].driver.class == Class::Serial {
+        if i == 0
+            || i >= self.len
+            || matches!(self.devices[i].driver.class, Class::Serial | Class::Ram)
+        {
             return Err("protected or missing device");
         }
         for j in i + 1..self.len {

@@ -7,6 +7,9 @@ use core::{
 };
 use ddr::{Memory, Plan, Region, Source};
 core::arch::global_asm!(include_str!("entry.S"));
+#[cfg(ddr_sim)]
+#[path = "../../../ddr_sim.rs"]
+mod sim;
 struct Ram;
 impl Memory for Ram {
     fn load(&mut self, a: u64) -> u64 {
@@ -67,14 +70,36 @@ const SOURCE: usize = 0x45000000;
 const NEXT: usize = 0x40200000;
 #[no_mangle]
 extern "C" fn stage() -> ! {
+    use ddr::{boot, early, handoff, spl::LoadError};
+    let ticks = || {
+        let t: u64;
+        unsafe { asm!("isb","mrs {},cntpct_el0",out(reg)t,options(nostack)) }
+        t
+    };
+    let hz: u64;
+    unsafe { asm!("mrs {},cntfrq_el0",out(reg)hz,options(nostack)) }
+    let mut console = false;
+    let boot = boot::Boot::discover(include_bytes!(env!("SPL_DTB")), hz, ticks, |kind, node| {
+        if kind == early::Kind::Serial && node.depth == 1 && node.reg(0)?.contains(0x30890000, 0xb8)
+        {
+            console = true
+        }
+        Ok(())
+    })
+    .expect("early graph");
+    if !console
+        || boot.bank().start != DTB as u64
+        || !(0x6000000..=0x40000000).contains(&boot.bank().bytes)
+    {
+        stop("spl unsupported board\n")
+    }
     uart();
+    #[cfg(ddr_sim)]
+    sim::run();
     say("ddr ocram prepared\n");
     let plan = Plan {
         source: Source::Prepared,
-        bank: Region {
-            start: DTB as u64,
-            bytes: 0x10000000,
-        },
+        bank: boot.bank(),
         scratch: Region {
             start: 0x44000000,
             bytes: 0x100000,
@@ -89,6 +114,7 @@ extern "C" fn stage() -> ! {
     let Ok(ready) = ddr::prepared(&plan, &mut Ram, || {}) else {
         stop("ddr probe failed\n")
     };
+    let boot = boot.tested(ready, ticks()).expect("ram layout");
     say("ddr probe ok 1m\n");
     let region = |a: usize| Region {
         start: a as u64,
@@ -104,22 +130,26 @@ extern "C" fn stage() -> ! {
             bytes: 0x2000000,
         },
     ];
-    if ddr::spl::layout(&ready, region(SOURCE), region(NEXT), &protected).is_err() {
-        stop("spl invalid layout\n")
-    }
+    let image = boot::Payload {
+        source: region(SOURCE),
+        destination: region(NEXT),
+        protected: &protected,
+        crc: CRC,
+    };
     unsafe {
-        if ddr::spl::check_dtb(core::slice::from_raw_parts(DTB as *const u8, 40), 0x200000).is_err()
-        {
-            stop("ddr invalid dtb\n")
-        }
-        // The validated loader buffers are disjoint and exclusively owned by this CPU.
-        let src = core::slice::from_raw_parts(SOURCE as *const u8, SIZE);
-        let dst = core::slice::from_raw_parts_mut(NEXT as *mut u8, SIZE);
-        match ddr::spl::load(src, dst, CRC, || {}) {
-            Ok(()) => say("spl copied crc ok\n"),
-            Err(ddr::spl::LoadError::Checksum) => stop("spl crc failed\n"),
-            Err(_) => stop("ddr invalid stage\n"),
-        }
-        asm!("dsb sy","ic iallu","dsb sy","isb","br x9",in("x9")NEXT,in("x0")DTB,options(noreturn))
+        let blob = core::slice::from_raw_parts(DTB as *const u8, 0x200000);
+        let report = match boot.relocate(blob, image, ticks, || {}) {
+            Ok(report) => report,
+            Err(LoadError::Dtb) => stop("ddr invalid dtb\n"),
+            Err(LoadError::Layout) => stop("spl invalid layout\n"),
+            Err(LoadError::Checksum) => stop("spl crc failed\n"),
+            Err(LoadError::Header) => stop("ddr invalid stage\n"),
+        };
+        say("spl copied crc ok\n");
+        write_volatile(
+            handoff::ADDRESS as *mut [u64; handoff::WORDS],
+            report.encode(),
+        );
+        asm!("dsb sy","ic iallu","dsb sy","isb","br x9",in("x9")NEXT,in("x0")DTB,in("x1")handoff::ADDRESS,options(noreturn))
     }
 }

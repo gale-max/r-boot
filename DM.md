@@ -66,3 +66,7 @@ PowerShell 执行 `.\verify.ps1 -Linux`，命令退出码为 0。当前版本的
 | 块传输 | NVMe、SCSI、eMMC 各写入并读回 32 个扇区，CRC32 与宿主数据一致 |
 | Linux 6.12.115-0-virt | 带 initramfs 时收到 RBOOT_USERSPACE_OK，单独 Image 验证至 Linux version 日志 |
 | 磁盘启动 | NVMe 与 SCSI 采用 GPT/ext4，eMMC 采用 MBR/FAT32。三种配置均关闭网络并运行到用户态 |
+
+## 早期设备和 RAM
+
+SPL 与主程序共享 [设备树遍历](src/fdt.rs) 和 [早期依赖排序](src/early.rs)。主程序将启动内存节点绑定到 Ram 类，启动时立即探测并保护该设备，`ddr info` 读取所绑定的区域。串口、资源清单、前级内存诊断与分段计时见 [SPL 与 DDR](DDR.md)。

@@ -10,6 +10,7 @@
 ./profiles.ps1 imx8mp
 python test_ddr.py
 python test_imx.py
+python spl_run.py "boottrace early" "ddr info" "boottrace show" "clk list"
 ```
 
 生成 target/rboot-imx8mp.bin 后执行 `python ddr_build.py` 生成 target/ddr/libddr.rlib、qemu-imx8mp.elf 与 qemu-imx8mp.bin。构建脚本将二阶段长度与 CRC32 写入前级，更新二阶段后需要重建前级。原有五个二阶段构建保持独立。QEMU 前级使用 [EVK 的 SPL 地址配置](https://github.com/u-boot/u-boot/blob/v2025.10/configs/imx8mp_evk_defconfig)，由 QEMU loader 装入。实板启动镜像需要额外的 Boot ROM 封装、板级驱动和后续加载程序。
@@ -21,6 +22,26 @@ python test_imx.py
 | 原二阶段 | QEMU 直接进入 RBoot | [独立回归](test_imx.py)覆盖 UART2、设备树、EL1 MMU、Hush 和 ARM64 交接探针 |
 
 QEMU 预装内存，串口标记为 `ddr ocram prepared`、`ddr probe ok 1m` 和 `spl copied crc ok`。这些标记说明内存检测和前级执行路径通过。物理 DDR 训练、总容量、信号裕量和温度稳定性需要板测。入口头检查只识别格式，镜像认证由可信启动链负责。
+
+## 早期设备发现和启动交接
+
+[通用 SPL](src/spl/mod.rs) 将发现和内存检测分为两个阶段。`Boot<Discovered>` 从编译进 OCRAM 镜像的设备树取得内存窗口，接收 cold 或 prepared 的 Ready 结果后核对范围。`Boot<Tested>` 负责校验源区、目标区、外部 DTB 和 CRC32。板级入口负责串口、地址布局、计数器、缓存同步以及最终跳转。当前加载源为 QEMU 预置缓冲区。
+
+[早期设备模型](src/early.rs) 使用固定 32 项表，按 bootph-all 和 bootph-pre-ram 标记筛选可用节点。设备之间的引用通过 phandle 解析。父节点和资源提供者先于使用者执行回调。缺失依赖、重复句柄、参数截断、环和容量超限都会中止发现。RAM 使用根节点下的单个 memory 节点及其第一个 reg 区间。自定义 BSP 需要标注依赖节点和各级父节点。
+
+[资源控制](src/ddr/resources.rs) 提供 Syscon 寄存器范围、连续位域、分频、复位极性、GPIO 电平、引脚复用、电压选择和电源域开关。控制项生成 Sequence 操作，由 Bus 实现实际硬件读写。分频器使用除数减一编码，稳压器使用等步长电压表。具体控制器可以提供专用操作。命令中的资源清单来自启动设备树，仅反映描述信息。
+
+| 命令 | 结果 |
+|---|---|
+| `boottrace early` | 从当前启动树重建带标记设备的依赖顺序 |
+| `ddr info`、`ddr training` | RAM 设备范围、SPL 自检区、训练次数或预置内存标识 |
+| `boottrace show` | 前级发现、自检、布局检查、搬运和主程序初始化的分段耗时 |
+| `clk list`、`reset list`、`gpio list`、`pinctrl list` | 时钟、复位、GPIO 和引脚控制节点。单独执行 `reset` 会重启 |
+| `regulator list`、`power list`、`syscon list` | 供电与系统控制资源 |
+
+前级通过 x1 传入 [RBSPL001 记录](src/handoff.rs) 的固定地址 0x00946000，x0 继续传入 DTB。记录长度为 128 字节，包含 RAM 区间、检测范围、训练速率与次数、设备数、镜像 CRC32、计数频率和五个时间戳，最后一项存储记录 CRC32。二阶段在开启 MMU 前复制并校验记录，之后再核对 RAM 范围。直启时可直接查看二阶段耗时。时间从 Rust 入口开始计算，按本次启动的计数器频率换算为微秒。
+
+[独立 ARM64 测试镜像](ddr_sim.rs) 仅在启用 ddr_sim 的构建中运行。模拟器使用片上缓冲区、测试字节和模拟寄存器，先让两个档位都超时并检查测试区保持原值，再让首档收到失败消息、备用档通过。随后进入常规预置 RAM 路径。模拟结果只在串口中报告，交接记录只描述实际运行路径。
 
 ## 板级接入
 
@@ -54,6 +75,7 @@ QEMU 预装内存，串口标记为 `ddr ocram prepared`、`ddr probe ok 1m` 和
 | 范围，右端开区间 | 用途 |
 |---|---|
 | 0x00920000 至 0x00946000 | 前级代码、常量、数据和 BSS，链接器限制 152 KiB |
+| 0x00946000 至 0x00946080 | SPL 交接记录 |
 | 0x00960000 | 向下增长的初始栈顶 |
 | 0x40000000 至 0x50000000 | 监控 DTB 声明的 256 MiB 窗口 |
 | 0x40000000 至 0x44000000 | 保留 DTB、0x40200000 的 RBoot 和 0x42000000 的交接探针 |
@@ -62,7 +84,7 @@ QEMU 预装内存，串口标记为 `ddr ocram prepared`、`ddr probe ok 1m` 和
 
 自检区须按 8 字节对齐，长度取 16 字节到 1 MiB 之间的二次幂。先验证加法溢出、窗口边界和保留区重叠，再执行 64 位行走 1 和 0、二次幂偏移地址别名、全区地址相关图案及反码逆序校验。实际硬件地址线故障可能把写入映射到别处，冷启动自检应安排在装载重要数据之前。
 
-[SPL](src/ddr/spl.rs) 在内存自检通过后检查源区、目标区和保护区边界，从暂存窗口复制到 0x40200000，并在跳转前同步指令缓存。QEMU loader 依然负责预装 DTB、交接探针和暂存镜像。CRC32 用于检测搬运错误和构建版本错配。回归测试还覆盖 DTB 缺失或超长、二阶段缺失和镜像尾字节损坏。
+[SPL](src/ddr/spl.rs) 在内存自检通过后检查源区、目标区和保护区边界，从暂存窗口复制到 0x40200000，并在跳转前同步指令缓存。QEMU loader 依然负责预装 DTB、交接探针和暂存镜像。CRC32 用于检测搬运错误和构建版本错配。回归测试还覆盖 DTB 缺失、超长或内存范围不一致、二阶段缺失和镜像尾字节损坏。
 
 ## 实板验收
 

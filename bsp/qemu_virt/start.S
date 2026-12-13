@@ -46,6 +46,9 @@ _start:
 6:
  .endif
  mov x19,x0
+ .if {el} == 3
+ mov x20,x1
+ .endif
  msr daifset,#15
  adr x0,_start
  ldr x1,=_start
@@ -69,5 +72,8 @@ _start:
  ldr x0,=0x40800000
  mov sp,x0
  mov x0,x19
+ .if {el} == 3
+ mov x1,x20
+ .endif
  ldr x9,=main
  br x9

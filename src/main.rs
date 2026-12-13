@@ -5,15 +5,19 @@ mod arch;
 mod boot;
 mod memory;
 include!(concat!(env!("OUT_DIR"), "/board.rs"));
+mod diagnostics;
 mod display;
 mod dm;
 mod drivers;
 mod dtree;
+mod early;
 #[cfg(CONFIG_EFI_LOADER)]
 mod efi;
 mod env;
 mod fdt;
 mod fs;
+#[cfg(imx8mp)]
+mod handoff;
 mod hush;
 mod hw;
 mod image;
@@ -74,6 +78,7 @@ fn dump(dm: &mut Model, p: usize, n: usize) -> Res {
 }
 
 struct Monitor {
+    diagnostics: diagnostics::Boot,
     dm: Model,
     state: update::State,
     network: net::Network,
@@ -175,6 +180,7 @@ impl Monitor {
             flows,
             history,
             flash,
+            diagnostics,
         } = self;
         let quoted = s
             .strip_prefix("setenv ")
@@ -420,7 +426,9 @@ impl Monitor {
                     env.bootargs(),
                 )?
             }
-            K::Reset => bsp::reset(),
+            K::Reset | K::Diagnostics | K::DiagnosticsResources | K::Trace => {
+                diagnostics.command(dm, op, words)?
+            }
             K::Usb | K::Io | K::I2c | K::Flash => {
                 let action = a()?;
                 #[cfg(CONFIG_USB_STORAGE)]
@@ -463,12 +471,14 @@ impl Monitor {
     }
 }
 #[no_mangle]
-pub extern "C" fn main(cookie: usize) -> ! {
+pub extern "C" fn main(cookie: usize, spl: usize) -> ! {
+    let mut diagnostics = diagnostics::Boot::begin(spl);
     #[cfg(imx8mp)]
     bsp::serial_init();
     let network = net::Network::default();
     say!("RBoot {} DTB={:08x}", bsp::NAME, r(bsp::DT).swap_bytes());
     let mut dm = Model::discover().unwrap_or_else(|e| panic!("DM: {}", e));
+    diagnostics.discovered(&dm);
     memory::lmb::init().expect("LMB");
     arch::mmu::enable().expect("MMU");
     #[cfg(CONFIG_EFI_LOADER)]
@@ -493,7 +503,9 @@ pub extern "C" fn main(cookie: usize) -> ! {
             say!("error {}", e)
         }
     }
+    diagnostics.finish();
     let mut monitor = Monitor {
+        diagnostics,
         dm,
         state,
         network,

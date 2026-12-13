@@ -1,7 +1,16 @@
 //! Pre-DRAM bring-up. All arguments, code and stack must reside in ROM or SRAM.
 #![no_std]
+#[path = "../spl/mod.rs"]
+pub mod boot;
+#[path = "../early.rs"]
+pub mod early;
+#[path = "../fdt.rs"]
+pub mod fdt;
+#[path = "../handoff.rs"]
+pub mod handoff;
 pub mod phy;
 pub mod platform;
+pub mod resources;
 pub mod sequence;
 pub mod spl;
 use core::task::Poll;

@@ -65,7 +65,10 @@ register! {
     Mdio,"mdio mii","read|write phy reg [value]","read write";
     Dhcp,"dhcp","","";
     Network,"http tftp","addr url|[ip:]file","";
-    Reset,"reset","","";
+    Reset,"reset","[list]","list";
+    Diagnostics,"ddr","info|training","info training";
+    DiagnosticsResources,"clk regulator gpio pinctrl power syscon","list","list";
+    Trace,"boottrace","show|early","show early";
 }
 fn enabled(n: &str) -> bool {
     (n != "bootefi" || cfg!(CONFIG_EFI_LOADER)) && (n != "usb" || cfg!(CONFIG_USB_STORAGE))
